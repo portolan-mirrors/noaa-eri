@@ -191,6 +191,11 @@ def render(event: str, force: bool) -> str:
             return render_footprints(event, target, stamp, force)
         return "no overview"
     meta = json.loads(meta_path.read_text())
+    if not (ITEMS_DIR / f"{event}.parquet").exists() or \
+            meta.get("tiles_signature") != overview.tiles_signature(overview.load_tiles(event)):
+        # No current items (the event falls back to its published index), or
+        # an overview from another tile set: leave the thumbnail alone.
+        return "overview does not match the current items; skipped"
     if not force and target.exists() and stamp.exists() and \
             json.loads(stamp.read_text()).get("tiles_signature") == meta["tiles_signature"]:
         return "unchanged"

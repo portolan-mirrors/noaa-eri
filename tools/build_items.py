@@ -204,7 +204,7 @@ def main() -> int:
     report: dict = {"events": {}, "unprobed": 0, "ungeoreferenced": 0, "excluded_events": {},
                     "bbox_mismatch": 0, "undated": 0}
     seen: dict[str, set] = defaultdict(set)
-    incomplete: set[str] = set()
+    incomplete: dict[str, set[str]] = defaultdict(set)  # event -> reasons
     stems: dict[tuple, int] = defaultdict(int)
     for row in rows:
         parts = tile_parts(row["key"])
@@ -220,7 +220,7 @@ def main() -> int:
             continue
         if row["unprobed"]:
             report["unprobed"] += 1
-            incomplete.add(event)
+            incomplete[event].add("unprobed tiles (run tools/probe.py)")
             continue
         if row["west"] is None:
             # The file declares no CRS. NOAA's index still has a footprint:
@@ -230,7 +230,7 @@ def main() -> int:
             ub = row["bbox"]
             if not ub or row["transform"] is None:
                 report["ungeoreferenced"] += 1
-                incomplete.add(event)
+                incomplete[event].add("tiles with no CRS and no footprint in NOAA's index")
                 continue
             row.update(west=ub["xmin"], south=ub["ymin"], east=ub["xmax"], north=ub["ymax"])
             if row["transform"][:5] == [1.0, 0.0, 0.0, 0.0, 1.0]:
@@ -247,7 +247,7 @@ def main() -> int:
         item = make_item(event, flight, stem, row, stems[(event, item_id(stem))] > 1)
         if item["properties"]["datetime"] is None:
             report["undated"] += 1
-            incomplete.add(event)
+            incomplete[event].add("tiles with no date in NOAA's index or the flight name")
             continue
         if item["id"] in seen[event]:
             sys.exit(f"duplicate item id {item['id']} in {event}")
@@ -263,7 +263,7 @@ def main() -> int:
     # rebuilds it from the published index until the probes catch up.
     for event in sorted(incomplete):
         by_event.pop(event, None)
-    report["incomplete_events"] = sorted(incomplete)
+    report["incomplete_events"] = {e: sorted(r) for e, r in sorted(incomplete.items())}
     unknown = sorted(set(by_event) - set(events))
     if unknown:
         # A new event gets a collection automatically; tools/events.json only
@@ -292,9 +292,8 @@ def main() -> int:
     tmp.replace(ITEMS_DIR)
     print(f"{report['items']:,} items in {len(by_event)} events -> {ITEMS_DIR}")
     print(json.dumps({k: v for k, v in report.items() if k != "events"}, indent=1))
-    if report["unprobed"]:
-        print(f"warning: {report['unprobed']} tiles have no probe yet, so these events were not written: "
-              f"{', '.join(report['incomplete_events'])}; run tools/probe.py", file=sys.stderr)
+    for event, reasons in report["incomplete_events"].items():
+        print(f"warning: {event} was not written: {'; '.join(reasons)}", file=sys.stderr)
     return 0
 
 

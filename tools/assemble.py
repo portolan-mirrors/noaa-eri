@@ -226,13 +226,16 @@ def read_items_parquet(path: Path) -> list[dict]:
 
 # --------------------------------------------------------------- collection
 
-def overview_asset(eid: str, event_dir: Path, existing: dict | None, projected: bool) -> dict | None:
+def overview_asset(eid: str, event_dir: Path, existing: dict | None, projected: bool,
+                   published: bool) -> dict | None:
     tif = OVERVIEW_DIR / f"{eid}.tif"
     meta = load_json(OVERVIEW_DIR / f"{eid}.json")
     target = event_dir / "overview.tif"
     if not projected:
         return None  # oblique photos only: nothing to show, whatever work/ holds
-    if tif.exists() and meta:
+    # An event rebuilt from its published index keeps its published overview:
+    # a local one may come from a newer tile set than that index.
+    if tif.exists() and meta and not published:
         if not target.exists() or target.stat().st_size != tif.stat().st_size or sha256_file(target) != sha256_file(tif):
             shutil.copyfile(tif, target)
         w, s, e, n = meta["bbox"]
@@ -321,7 +324,7 @@ def write_collection(prefix: str, meta: dict, items: list[dict], from_published:
         },
     }
     projected = any(i["properties"].get("eri:georeferencing") != "none" for i in items)
-    ov = overview_asset(eid, event_dir, existing, projected)
+    ov = overview_asset(eid, event_dir, existing, projected, from_published)
     if not ov:
         (event_dir / "overview.tif").unlink(missing_ok=True)
     if ov:
