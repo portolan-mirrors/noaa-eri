@@ -42,6 +42,7 @@ import duckdb
 import rustac
 
 import docs_gen
+import overview
 from eri_common import CATALOG, EVENTS_FILE, ITEMS_DIR, OVERVIEW_DIR, WORK, event_year, flight_id
 from eri_site import (LICENSE_LINKS, PORTOLAN_SCHEMA, PROVIDERS, ROOT_TITLE, dump, nav_links,
                       public_url, write_text)
@@ -226,16 +227,30 @@ def read_items_parquet(path: Path) -> list[dict]:
 
 # --------------------------------------------------------------- collection
 
+def published_assets(remote: dict | None) -> dict:
+    return (remote or {}).get("assets", {})
+
+
 def overview_asset(eid: str, event_dir: Path, existing: dict | None, projected: bool,
                    published: bool) -> dict | None:
+    """The overview asset. existing is the published collection.json when
+    published is true, else the tracked one."""
     tif = OVERVIEW_DIR / f"{eid}.tif"
     meta = load_json(OVERVIEW_DIR / f"{eid}.json")
     target = event_dir / "overview.tif"
     if not projected:
         return None  # oblique photos only: nothing to show, whatever work/ holds
-    # An event rebuilt from its published index keeps its published overview:
-    # a local one may come from a newer tile set than that index.
-    if tif.exists() and meta and not published:
+    if published:
+        # Rebuilt from its published index: the published overview, never a
+        # local one, which may come from a newer tile set than that index.
+        target.unlink(missing_ok=True)
+        return published_assets(existing).get("overview")
+    now = overview.tiles_signature(overview.load_tiles(eid))
+    current = tif.exists() and meta and meta.get("tiles_signature") == now
+    if not current:
+        # A cached overview of another tile set (or none): never copy it.
+        target.unlink(missing_ok=True)
+    if current:
         if not target.exists() or target.stat().st_size != tif.stat().st_size or sha256_file(target) != sha256_file(tif):
             shutil.copyfile(tif, target)
         w, s, e, n = meta["bbox"]
@@ -257,10 +272,11 @@ def overview_asset(eid: str, event_dir: Path, existing: dict | None, projected: 
             "eri:tiles_signature": meta["tiles_signature"],
             **file_fields(tif),
         }
-    # No local overview: keep the published one (the sync skips unchanged
-    # events), unless the event has no map-projected tile left to show.
-    if existing and "overview" in existing.get("assets", {}):
-        return existing["assets"]["overview"]
+    # No current local overview: keep the tracked one (the sync skips
+    # unchanged events) only if it was drawn from the current tiles.
+    kept = published_assets(existing).get("overview")
+    if kept and kept.get("eri:tiles_signature") == now:
+        return kept
     return None
 
 
@@ -324,13 +340,22 @@ def write_collection(prefix: str, meta: dict, items: list[dict], from_published:
         },
     }
     projected = any(i["properties"].get("eri:georeferencing") != "none" for i in items)
-    ov = overview_asset(eid, event_dir, existing, projected, from_published)
+    remote = fetch_published_collection(eid, year) if from_published else None
+    ov = overview_asset(eid, event_dir, remote if from_published else existing, projected, from_published)
     if not ov:
         (event_dir / "overview.tif").unlink(missing_ok=True)
     if ov:
         assets["overview"] = ov
     thumb = event_dir / "thumbnail.png"
-    if thumb.exists():
+    if from_published:
+        # The published image and its asset, whatever the workspace holds.
+        published_thumb = published_assets(remote).get("thumbnail")
+        if published_thumb:
+            download(public_url(f"{year}/{eid}/thumbnail.png"), thumb)
+            assets["thumbnail"] = published_thumb
+        else:
+            thumb.unlink(missing_ok=True)
+    elif thumb.exists():
         stamp = load_json(OVERVIEW_DIR / f"{eid}.thumbnail.json") or {}
         old = (existing or {}).get("assets", {}).get("thumbnail") or {}
         from_footprints = "footprints_signature" in stamp or (not stamp and "eri:footprints_signature" in old)
@@ -452,14 +477,23 @@ def write_years_and_root(events: dict) -> None:
 
 # --------------------------------------------------------------------- main
 
-def fetch_published(eid: str, year: str) -> Path:
-    target = CATALOG / year / eid / "items.parquet"
+def download(url: str, target: Path) -> Path:
     target.parent.mkdir(parents=True, exist_ok=True)
-    tmp = target.with_suffix(".parquet.part")
-    with urllib.request.urlopen(public_url(f"{year}/{eid}/items.parquet"), timeout=300) as r, tmp.open("wb") as fh:
+    tmp = target.with_name(target.name + ".part")
+    with urllib.request.urlopen(url, timeout=300) as r, tmp.open("wb") as fh:
         shutil.copyfileobj(r, fh)
     tmp.replace(target)
     return target
+
+
+def fetch_published(eid: str, year: str) -> Path:
+    return download(public_url(f"{year}/{eid}/items.parquet"), CATALOG / year / eid / "items.parquet")
+
+
+def fetch_published_collection(eid: str, year: str) -> dict:
+    """The published collection.json, read without touching the tracked one."""
+    with urllib.request.urlopen(public_url(f"{year}/{eid}/collection.json"), timeout=60) as r:
+        return json.load(r)
 
 
 def main() -> int:

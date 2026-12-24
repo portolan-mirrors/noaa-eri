@@ -29,6 +29,9 @@ def main() -> int:
                         help="write through data.source.coop (see publish.py)")
     args = parser.parse_args()
     config = publish.load_config()
+    stale = publish.unedited_sentinels(config)
+    if stale:
+        sys.exit(f"catalog.publish.yaml still carries template values: {', '.join(stale)}")
     if args.via_proxy:
         config = publish.via_proxy(config)
     bucket, prefix = publish.split_s3_uri(config["write_prefix"])

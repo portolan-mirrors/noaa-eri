@@ -477,10 +477,10 @@ def main() -> int:
     args = parser.parse_args()
 
     config = load_config()
+    # Checked before via_proxy rewrites write_prefix, which drops the bucket.
+    stale = unedited_sentinels(config)
     if args.via_proxy:
         config = via_proxy(config)
-
-    stale = unedited_sentinels(config)
     if stale:
         print("catalog.publish.yaml still carries template values:")
         for value in stale:
