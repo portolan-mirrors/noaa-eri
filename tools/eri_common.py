@@ -1,0 +1,75 @@
+"""Paths, upstream locations and naming rules shared by the tools.
+
+The upstream is NOAA's public bucket ``s3://noaa-eri-pds`` (us-east-1), read
+anonymously. Nothing here needs credentials.
+"""
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+WORK = ROOT / "work"
+CATALOG = ROOT / "catalog"
+EVENTS_FILE = ROOT / "tools" / "events.json"
+
+LISTING = WORK / "listing" / "objects.parquet"
+PROBE_DIR = WORK / "probe"
+CHECKSUM_DIR = WORK / "checksums"
+ITEMS_DIR = WORK / "items"
+OVERVIEW_DIR = WORK / "overviews"
+UPSTREAM_INDEX = WORK / "upstream" / "noaa_eri_stac.parquet"
+
+BUCKET = "noaa-eri-pds"
+BUCKET_REGION = "us-east-1"
+HTTPS_BASE = f"https://{BUCKET}.s3.amazonaws.com/"
+UPSTREAM_INDEX_URL = HTTPS_BASE + "noaa_eri_stac.parquet"
+
+PUBLIC_BASE = "https://data.source.coop/portolan-mirrors/noaa-eri"
+STATE_BASE = PUBLIC_BASE + "/sync"
+
+# An imagery tile is a GeoTIFF exactly two levels below the event prefix:
+# <event>/<flight>/<tile>.tif. That rule reproduces NOAA's own stac-geoparquet
+# index key for key (273,390 of 273,390 at the first build) and also finds
+# the tiles of events the index does not list yet. It excludes the per-flight
+# mosaic <event>/<flight>/<flight>.tif, the raw/ frames and the ortho-cogs/
+# copies, which are deeper or named after the flight.
+TILE_KEY = re.compile(r"^(?P<event>[^/]+)/(?P<flight>[^/]+)/(?P<stem>[^/]+)\.tif$")
+EVENT_PREFIX = re.compile(r"^(?P<year>\d{4})_(?P<name>[A-Za-z0-9_]+)$")
+
+
+def tile_parts(key: str) -> tuple[str, str, str] | None:
+    """(event, flight, stem) for an imagery tile key, else None."""
+    m = TILE_KEY.match(key)
+    if not m or m["stem"] == m["flight"]:
+        return None
+    return m["event"], m["flight"], m["stem"]
+
+
+def event_id(prefix: str) -> str:
+    """The collection id for an upstream event prefix.
+
+    2024_Hurricane_Helene -> 2024-hurricane-helene. Lowercase, hyphens.
+    """
+    return re.sub(r"[^a-z0-9]+", "-", prefix.lower()).strip("-")
+
+
+def event_year(prefix: str) -> str:
+    m = EVENT_PREFIX.match(prefix)
+    if not m:
+        raise ValueError(f"event prefix {prefix!r} does not start with a year")
+    return m["year"]
+
+
+def flight_id(flight: str) -> str:
+    """The subcatalog id for an upstream flight folder: 20240927a_RGB -> 20240927a-rgb."""
+    return re.sub(r"[^a-z0-9]+", "-", flight.lower()).strip("-")
+
+
+def item_id(stem: str) -> str:
+    """The item id for a tile file stem, lowercased (ids are unique per event)."""
+    return re.sub(r"[^a-z0-9._-]+", "-", stem.lower()).strip("-")
+
+
+def href(key: str) -> str:
+    return HTTPS_BASE + key

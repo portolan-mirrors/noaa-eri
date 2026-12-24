@@ -36,3 +36,17 @@ __pycache__/
 *.pyc
 .venv/
 .ruff_cache/
+
+# Local build state: listing, probes, checksums, item indexes, overviews.
+work/
+# Generated per-event subtrees (flight and cell catalogs, item JSON). CI
+# rebuilds them from the published items.parquet (tools/assemble.py
+# --from-published).
+catalog/[0-9][0-9][0-9][0-9]/*/*/
+# Catalog-grader working files; only the reports are kept.
+grades/*/*
+!grades/*/report.json
+!grades/*/report.md
+# roborev snapshots
+/.roborev/
+*.part

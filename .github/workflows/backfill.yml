@@ -1,0 +1,91 @@
+name: backfill
+
+# Probe headers or hash tiles in parallel on GitHub-hosted runners.
+#
+# The first build has to read the header of every tile (about 275,000) and
+# stream every tile once for its sha256 (about 20 TB). Both are free to run
+# (NOAA's bucket is public, and public-repository runners cost nothing), but
+# far too slow for one machine. This splits the keys into shards by a stable
+# hash, runs one job per shard, and leaves each shard's results as an
+# artifact. Nothing is published from here: tools/merge_state.py folds the
+# artifacts into the sync state, which the sync workflow then publishes.
+
+on:
+  workflow_dispatch:
+    inputs:
+      task:
+        description: "probe (GeoTIFF headers) or hash (sha256 of every tile)"
+        type: choice
+        options: [probe, hash]
+        default: probe
+      max_minutes:
+        description: "stop each shard cleanly after this many minutes"
+        type: number
+        default: 330
+
+permissions:
+  contents: read
+
+jobs:
+  list:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.13"
+      - run: python -m pip install --quiet -r requirements.txt
+      - name: List NOAA's bucket
+        run: python tools/list_bucket.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: listing
+          path: work/listing/objects.parquet
+          if-no-files-found: error
+
+  shard:
+    needs: list
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19,
+                20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.13"
+      - run: python -m pip install --quiet -r requirements.txt
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: listing
+          path: work/listing
+      - name: Run the shard
+        env:
+          TASK: ${{ inputs.task }}
+          SHARD: ${{ matrix.shard }}
+          MAX_MINUTES: ${{ inputs.max_minutes }}
+        run: |
+          set -euo pipefail
+          if [ "$TASK" = probe ]; then
+            python tools/probe.py --workers 24 --shard "$SHARD/32" --max-minutes "$MAX_MINUTES"
+          else
+            python tools/hash_assets.py --workers 16 --shard "$SHARD/32" --max-minutes "$MAX_MINUTES"
+          fi
+      # Upload whatever finished, even after a failure, so a rerun only
+      # redoes what is missing.
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ inputs.task }}-${{ matrix.shard }}
+          path: |
+            work/probe/
+            work/checksums/
+          if-no-files-found: warn
