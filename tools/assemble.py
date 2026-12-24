@@ -247,8 +247,12 @@ def overview_asset(eid: str, event_dir: Path, existing: dict | None, projected: 
         return published_assets(existing).get("overview")
     now = overview.tiles_signature(overview.load_tiles(eid))
     current = tif.exists() and meta and meta.get("tiles_signature") == now
-    if not current:
-        # A cached overview of another tile set (or none): never copy it.
+    kept = published_assets(existing).get("overview")
+    kept_ok = bool(kept) and kept.get("eri:tiles_signature") == now
+    if not current and not (kept_ok and target.exists() and file_fields(target)["file:checksum"]
+                            == kept.get("file:checksum")):
+        # A local overview of another tile set (or none): never publish it.
+        # A file that is exactly the tracked, current asset is kept.
         target.unlink(missing_ok=True)
     if current:
         if not target.exists() or target.stat().st_size != tif.stat().st_size or sha256_file(target) != sha256_file(tif):
@@ -274,10 +278,7 @@ def overview_asset(eid: str, event_dir: Path, existing: dict | None, projected: 
         }
     # No current local overview: keep the tracked one (the sync skips
     # unchanged events) only if it was drawn from the current tiles.
-    kept = published_assets(existing).get("overview")
-    if kept and kept.get("eri:tiles_signature") == now:
-        return kept
-    return None
+    return kept if kept_ok else None
 
 
 def item_assets_template(items: list[dict]) -> dict:
@@ -340,7 +341,14 @@ def write_collection(prefix: str, meta: dict, items: list[dict], from_published:
         },
     }
     projected = any(i["properties"].get("eri:georeferencing") != "none" for i in items)
-    remote = fetch_published_collection(eid, year) if from_published else None
+    remote = None
+    if from_published:
+        remote = fetch_published_collection(eid, year)
+        # The index and collection.json are separate uploads: accept them
+        # only as one publication.
+        if published_assets(remote).get("items", {}).get("file:checksum") != assets["items"]["file:checksum"]:
+            sys.exit(f"{eid}: the published items.parquet does not match the published collection.json "
+                     "(a partial publish?); publish again before rebuilding from it")
     ov = overview_asset(eid, event_dir, remote if from_published else existing, projected, from_published)
     if not ov:
         (event_dir / "overview.tif").unlink(missing_ok=True)
@@ -352,9 +360,15 @@ def write_collection(prefix: str, meta: dict, items: list[dict], from_published:
         published_thumb = published_assets(remote).get("thumbnail")
         if published_thumb:
             download(public_url(f"{year}/{eid}/thumbnail.png"), thumb)
+            if file_fields(thumb)["file:checksum"] != published_thumb.get("file:checksum"):
+                sys.exit(f"{eid}: the published thumbnail.png does not match the published collection.json "
+                         "(a partial publish?); publish again before rebuilding from it")
             assets["thumbnail"] = published_thumb
         else:
             thumb.unlink(missing_ok=True)
+        # The image may now differ from what thumbnail.py last drew: drop its
+        # stamp, so the next local build checks or redraws it.
+        (OVERVIEW_DIR / f"{eid}.thumbnail.json").unlink(missing_ok=True)
     elif thumb.exists():
         stamp = load_json(OVERVIEW_DIR / f"{eid}.thumbnail.json") or {}
         old = (existing or {}).get("assets", {}).get("thumbnail") or {}
