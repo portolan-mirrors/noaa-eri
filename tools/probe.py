@@ -31,7 +31,7 @@ import duckdb
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from eri_common import LISTING, PROBE_DIR, href, tile_parts
+from eri_common import LISTING, PROBE_DIR, tile_url, tile_parts
 
 os.environ.setdefault("GDAL_DISABLE_READDIR_ON_OPEN", "EMPTY_DIR")
 os.environ.setdefault("GDAL_HTTP_MAX_RETRY", "6")
@@ -66,7 +66,7 @@ FIELDS = {
 def probe(key: str, etag: str) -> dict:
     row = {k: None for k in FIELDS}
     row.update(key=key, etag=etag)
-    url = href(key)
+    url = tile_url(key)
     for attempt in range(4):
         try:
             with rasterio.open(url) as ds:
@@ -139,7 +139,12 @@ def flush(rows: list[dict]) -> None:
         return
     PROBE_DIR.mkdir(parents=True, exist_ok=True)
     table = pa.table({k: pa.array([r[k] for r in rows], t) for k, t in FIELDS.items()})
-    pq.write_table(table, PROBE_DIR / f"shard-{time.time_ns()}.parquet", compression="zstd")
+    # Write beside the glob and rename, so an interrupted write never leaves a
+    # truncated file that the next run would fail to read.
+    final = PROBE_DIR / f"shard-{time.time_ns()}.parquet"
+    tmp = final.with_suffix(".parquet.tmp")
+    pq.write_table(table, tmp, compression="zstd")
+    tmp.replace(final)
 
 
 def main() -> int:
@@ -174,7 +179,7 @@ def main() -> int:
             break
     flush(rows)
     remaining = len(todo) - done
-    print(f"{'stopped at the time budget' if timed_out else 'done'}: {done:,} probed, "
+    print(f"{'stopped at the time limit' if timed_out else 'finished'}: {done - failed:,} probed, "
           f"{failed} failed, {remaining:,} not reached")
     # Leave without waiting for reads still in flight: their rows are lost,
     # and the next run probes them again.

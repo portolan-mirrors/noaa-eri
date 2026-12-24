@@ -9,7 +9,12 @@ Run: .venv/bin/python tests/test_tools.py
 from __future__ import annotations
 
 import hashlib
+import http.server
+import os
+import subprocess
 import sys
+import threading
+import time
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
@@ -96,6 +101,7 @@ def test_hash_pending_and_digest() -> None:
         sums.mkdir()
         write_listing(listing, [
             ("E/f/done.tif", 10, "e1"), ("E/f/changed.tif", 10, "e2new"),
+            ("E/f/a-failed-twice.tif", 10, "e6"),
             ("E/f/failed.tif", 10, "e3"), ("E/f/new.tif", 10, "e4"), ("E/f/f.tif", 10, "x"),
             ("E/f/raw/frame.tif", 10, "e5"),
         ])
@@ -103,12 +109,17 @@ def test_hash_pending_and_digest() -> None:
             "key": ["E/f/done.tif", "E/f/changed.tif", "E/f/failed.tif"], "etag": ["e1", "e2old", "e3"],
             "size": pa.array([10, 10, 10], pa.int64()), "sha256": ["ab", "cd", None],
             "error": [None, None, "http 503"]}), sums / "shard-1.parquet")
+        pq.write_table(pa.table({
+            "key": ["E/f/a-failed-twice.tif"] * 2, "etag": ["e6"] * 2,
+            "size": pa.array([10, 10], pa.int64()), "sha256": pa.array([None, None], pa.string()),
+            "error": ["http 404", "http 404"]}), sums / "shard-2.parquet")
         hash_assets.LISTING, hash_assets.CHECKSUM_DIR = listing, sums
         todo = [t[0] for t in hash_assets.pending(0, 1)]
         check("E/f/done.tif" not in todo, "a hashed tile with the same ETag is skipped")
         check("E/f/changed.tif" in todo, "a tile whose ETag changed is hashed again")
         check("E/f/raw/frame.tif" not in todo and "E/f/f.tif" not in todo, "non-tiles are never hashed")
-        check(todo[-1] == "E/f/failed.tif", "a failed tile goes after the untried ones")
+        check(todo[-2:] == ["E/f/failed.tif", "E/f/a-failed-twice.tif"],
+              "failed tiles go after the untried ones, fewest failures first")
 
     body = b"x" * 1000
 
@@ -137,8 +148,12 @@ def test_hash_pending_and_digest() -> None:
     r = hash_assets.digest(("k", 1000, "etag"))
     check(r[3] is None and "412" in r[4], "a replaced tile (412) is recorded as a failure")
     hash_assets._http = Http(200, body[:10])
+    real_sleep = hash_assets.time.sleep  # the shared time module: restore it
     hash_assets.time.sleep = lambda _s: None
-    r = hash_assets.digest(("k", 1000, "etag"))
+    try:
+        r = hash_assets.digest(("k", 1000, "etag"))
+    finally:
+        hash_assets.time.sleep = real_sleep
     check(r[3] is None and "listing says 1000" in r[4], "a short read is a failure, not a checksum")
 
 
@@ -158,12 +173,70 @@ def test_probe_pending() -> None:
         check(todo == ["E/f/b.tif", "E/f/c.tif"], "probe retries failures and skips successes")
 
 
+def test_hash_main_end_to_end() -> None:
+    """Run hash_assets.py for real against a local server: once to the end,
+    once stopped by --max-minutes while a tile is slow."""
+    payload = {f"E/f/t{i}.tif": os.urandom(300 + i) for i in range(6)}
+    slow = {"E/f/t5.tif"}
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):  # noqa: N802 - http.server API
+            key = self.path.lstrip("/")
+            if key in slow and self.server.slow:
+                time.sleep(30)
+            body = payload[key]
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *a):
+            pass
+
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    srv.daemon_threads = True
+    srv.slow = False
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            write_listing(work / "listing" / "objects.parquet",
+                          [(k, len(v), "e") for k, v in payload.items()])
+            env = dict(os.environ, ERI_WORK=str(work),
+                       ERI_TILE_BASE=f"http://127.0.0.1:{srv.server_port}/")
+
+            def run(*extra):
+                return subprocess.run([sys.executable, str(ROOT / "tools" / "hash_assets.py"),
+                                       "--workers", "2", *extra], env=env, capture_output=True,
+                                      text=True, timeout=120)
+
+            srv.slow = True
+            t0 = time.time()
+            r = run("--max-minutes", "0.1")
+            check(r.returncode == 3 and time.time() - t0 < 25,
+                  f"a time-limited run stops near its deadline with status 3 (got {r.returncode} in {time.time() - t0:.0f} s: {r.stdout[-300:]})")
+            check("stopped at the time limit" in r.stdout and " 0 not reached" not in r.stdout,
+                  "the time-limited run reports tiles not reached")
+            srv.slow = False
+            r = run()
+            check(r.returncode == 0, f"the resumed run finishes with status 0 (got {r.returncode}: {r.stderr[-300:]})")
+            hashed = [x for x in pq.read_table(work / "checksums").to_pylist() if x["sha256"]]
+            got = {x["key"]: x["sha256"] for x in hashed}
+            check(len(hashed) == len(payload), "no tile is hashed twice across the two runs")
+            want = {k: hashlib.sha256(v).hexdigest() for k, v in payload.items()}
+            check(got == want, "every tile ends with its sha256")
+            check(not list((work / "checksums").glob("*.tmp")), "no temporary checkpoint files remain")
+    finally:
+        srv.shutdown()
+
+
 def main() -> int:
     test_tile_rule()
     test_shards()
     test_list_bucket()
     test_hash_pending_and_digest()
     test_probe_pending()
+    test_hash_main_end_to_end()
     if failures:
         print(f"\n{len(failures)} failed")
         return 1

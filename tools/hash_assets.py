@@ -25,12 +25,13 @@ import hashlib
 import multiprocessing as mp
 import time
 import zlib
+from pathlib import Path
 
 import duckdb
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from eri_common import CHECKSUM_DIR, LISTING, href, tile_parts
+from eri_common import CHECKSUM_DIR, LISTING, tile_url, tile_parts
 
 _http = None
 
@@ -49,7 +50,7 @@ def digest(task: tuple[str, int, str]) -> tuple[str, str, int, str | None, str |
         try:
             # If-Match pins the bytes to the listed ETag: a tile replaced
             # mid-run answers 412 instead of hashing the wrong version.
-            r = _http.request("GET", href(key), preload_content=False,
+            r = _http.request("GET", tile_url(key), preload_content=False,
                               headers={"If-Match": f'"{etag}"'})
             if r.status != 200:
                 r.release_conn()
@@ -80,15 +81,23 @@ def pending(shard: int, of: int) -> list[tuple[str, int, str]]:
     """
     con = duckdb.connect()
     rows = con.sql(f"select key, size, etag from '{LISTING}' order by key").fetchall()
-    done, tried = set(), set()
+    done: set = set()
+    tried: dict = {}
     if any(CHECKSUM_DIR.glob("*.parquet")):
-        state = con.sql(f"select key, etag, sha256 from read_parquet('{CHECKSUM_DIR}/*.parquet', "
-                        "union_by_name = true)").fetchall()
-        done = {(k, e) for k, e, h in state if h}
-        tried = {(k, e) for k, e, h in state if not h}
+        state = con.sql(f"""select key, etag, sha256, filename
+            from read_parquet('{CHECKSUM_DIR}/*.parquet', union_by_name = true, filename = true)""").fetchall()
+        for k, e, h, fname in state:
+            if h:
+                done.add((k, e))
+            else:
+                # (failed attempts, newest attempt): shard names carry a time
+                n, last = tried.get((k, e), (0, ""))
+                tried[(k, e)] = (n + 1, max(last, Path(fname).name))
     con.close()
     todo = [r for r in rows if tile_parts(r[0]) and (r[0], r[2]) not in done and in_shard(r[0], shard, of)]
-    return sorted(todo, key=lambda r: (r[0], r[2]) in tried)
+    # Untried tiles first; then retries, fewest failures and oldest attempt
+    # first, so a tile that always fails cannot hold back the others.
+    return sorted(todo, key=lambda r: (r[0], r[2]) in tried and (1, *tried[(r[0], r[2])]) or (0, 0, ""))
 
 
 def flush(rows: list[tuple]) -> None:
@@ -98,7 +107,12 @@ def flush(rows: list[tuple]) -> None:
     cols = ["key", "etag", "size", "sha256", "error"]
     types = [pa.string(), pa.string(), pa.int64(), pa.string(), pa.string()]
     table = pa.table({c: pa.array([r[i] for r in rows], t) for i, (c, t) in enumerate(zip(cols, types))})
-    pq.write_table(table, CHECKSUM_DIR / f"shard-{time.time_ns()}.parquet", compression="zstd")
+    # Write beside the glob and rename, so an interrupted write never leaves a
+    # truncated file that the next run would fail to read.
+    final = CHECKSUM_DIR / f"shard-{time.time_ns()}.parquet"
+    tmp = final.with_suffix(".parquet.tmp")
+    pq.write_table(table, tmp, compression="zstd")
+    tmp.replace(final)
 
 
 def main() -> int:
@@ -125,7 +139,9 @@ def main() -> int:
     deadline = t0 + args.max_minutes * 60 if args.max_minutes else None
     timed_out = False
     pool = mp.get_context("spawn").Pool(args.workers)
-    results = pool.imap_unordered(digest, todo, chunksize=2)
+    # chunksize 1: only then is the result an IMapIterator, whose next()
+    # takes a timeout (a larger chunksize returns a plain generator).
+    results = pool.imap_unordered(digest, todo, chunksize=1)
     while done < len(todo):
         timeout = max(0.1, deadline - time.time()) if deadline else None
         try:
@@ -151,7 +167,7 @@ def main() -> int:
     # the next run hashes those tiles again.
     pool.terminate()
     remaining = eligible - done
-    print(f"{'stopped at the time budget' if timed_out else 'done'}: {done:,} hashed, "
+    print(f"{'stopped at the time limit' if timed_out else 'finished'}: {done - failed:,} hashed, "
           f"{failed} failed, {remaining:,} not reached")
     return 3 if remaining else (1 if failed else 0)
 

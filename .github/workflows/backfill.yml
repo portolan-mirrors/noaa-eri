@@ -76,14 +76,16 @@ jobs:
           name: listing
           path: work/listing
       # Continue a time-limited shard: restore what it already finished, so
-      # the tool skips it and the new artifact holds old and new results.
-      - if: inputs.resume_run_id != ''
+      # the tool skips it and the new artifact holds old and new results. A
+      # rerun of this job restores its own previous attempt; a first attempt
+      # restores the run named in resume_run_id, if any.
+      - if: github.run_attempt > 1 || inputs.resume_run_id != ''
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         continue-on-error: true
         with:
           name: ${{ inputs.task }}-${{ matrix.shard }}
-          path: work
-          run-id: ${{ inputs.resume_run_id }}
+          path: work/${{ inputs.task == 'probe' && 'probe' || 'checksums' }}
+          run-id: ${{ github.run_attempt > 1 && github.run_id || inputs.resume_run_id }}
           github-token: ${{ github.token }}
       - name: Run the shard
         env:
@@ -105,7 +107,8 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ inputs.task }}-${{ matrix.shard }}
-          path: |
-            work/probe/
-            work/checksums/
+          # The artifact holds the result files at its top level; the restore
+          # step above puts them back in the same directory.
+          path: work/${{ inputs.task == 'probe' && 'probe' || 'checksums' }}/*.parquet
           if-no-files-found: warn
+          overwrite: true

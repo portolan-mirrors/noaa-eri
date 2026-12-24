@@ -69,7 +69,9 @@ def main() -> int:
         "last_modified": pa.array([r[3] for r in rows], pa.timestamp("us", tz="UTC")),
     })
     LISTING.parent.mkdir(parents=True, exist_ok=True)
-    pq.write_table(table, LISTING, compression="zstd")
+    tmp = LISTING.with_suffix(".parquet.tmp")
+    pq.write_table(table, tmp, compression="zstd")
+    tmp.replace(LISTING)
     print(f"listed {len(rows):,} objects -> {LISTING}")
     return 0
 

@@ -5,11 +5,15 @@ anonymously. Nothing here needs credentials.
 """
 from __future__ import annotations
 
+import os
 import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-WORK = ROOT / "work"
+# ERI_WORK and ERI_TILE_BASE exist for tests/test_tools.py, which runs the
+# shard tools against a temporary directory and a local HTTP server. Leave
+# both unset for real runs.
+WORK = Path(os.environ.get("ERI_WORK") or ROOT / "work")
 CATALOG = ROOT / "catalog"
 EVENTS_FILE = ROOT / "tools" / "events.json"
 
@@ -24,6 +28,8 @@ BUCKET = "noaa-eri-pds"
 BUCKET_REGION = "us-east-1"
 HTTPS_BASE = f"https://{BUCKET}.s3.amazonaws.com/"
 UPSTREAM_INDEX_URL = HTTPS_BASE + "noaa_eri_stac.parquet"
+# Where the shard tools read tile bytes and headers from.
+TILE_BASE = os.environ.get("ERI_TILE_BASE") or HTTPS_BASE
 
 PUBLIC_BASE = "https://data.source.coop/portolan-mirrors/noaa-eri"
 STATE_BASE = PUBLIC_BASE + "/sync"
@@ -72,4 +78,10 @@ def item_id(stem: str) -> str:
 
 
 def href(key: str) -> str:
+    """The public URL of an object: what the catalog links to."""
     return HTTPS_BASE + key
+
+
+def tile_url(key: str) -> str:
+    """Where the shard tools read an object from (href unless testing)."""
+    return TILE_BASE + key
