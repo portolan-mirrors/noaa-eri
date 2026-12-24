@@ -60,6 +60,9 @@ FIELDS = {
     "epsg": pa.int32(), "crs_wkt": pa.string(), "transform": pa.list_(pa.float64()),
     "west": pa.float64(), "south": pa.float64(), "east": pa.float64(), "north": pa.float64(),
     "cog": pa.bool_(), "cog_errors": pa.string(),
+    # How GDAL masks band 1: alpha, nodata, internal (a per-dataset mask
+    # band) or none (all pixels valid).
+    "mask": pa.string(),
 }
 
 
@@ -85,6 +88,7 @@ def probe(key: str, etag: str) -> dict:
                     block_x=ds.block_shapes[0][1], block_y=ds.block_shapes[0][0],
                     overviews=len(ds.overviews(1)),
                     alpha=any(MaskFlags.alpha in f for f in flags),
+                    mask=mask_kind(flags[0]),
                     nodata=ds.nodata, epsg=epsg, crs_wkt=None if epsg else (ds.crs.to_wkt() if ds.crs else None),
                     transform=[t.a, t.b, t.c, t.d, t.e, t.f],
                     west=w, south=s, east=e, north=n,
@@ -103,6 +107,16 @@ def probe(key: str, etag: str) -> dict:
             row["error"] = repr(exc)[:500]
             time.sleep(3 * (attempt + 1))
     return row
+
+
+def mask_kind(flags) -> str:
+    if MaskFlags.alpha in flags:
+        return "alpha"
+    if MaskFlags.nodata in flags:
+        return "nodata"
+    if MaskFlags.per_dataset in flags:
+        return "internal"
+    return "none"
 
 
 _HTTP = None
@@ -129,7 +143,9 @@ def pending(limit: int | None, shard: int = 0, of: int = 1) -> list[tuple[str, s
              if tile_parts(k) and in_shard(k, shard, of)]
     done = set()
     if any(PROBE_DIR.glob("shard-*.parquet")):
-        done = set(con.sql(f"select key, etag from '{PROBE_DIR}/shard-*.parquet' where error is null").fetchall())
+        # A row from before the mask field existed counts as not probed.
+        done = set(con.sql(f"""select key, etag from read_parquet('{PROBE_DIR}/shard-*.parquet',
+            union_by_name = true) where error is null and mask is not null""").fetchall())
     todo = [t for t in tiles if t not in done]
     return todo[:limit] if limit else todo
 

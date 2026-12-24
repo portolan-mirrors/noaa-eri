@@ -42,7 +42,7 @@ import duckdb
 import rustac
 
 import docs_gen
-from eri_common import CATALOG, EVENTS_FILE, ITEMS_DIR, OVERVIEW_DIR, WORK, event_id, event_year, flight_id
+from eri_common import CATALOG, EVENTS_FILE, ITEMS_DIR, OVERVIEW_DIR, WORK, event_year, flight_id
 from eri_site import (LICENSE_LINKS, PORTOLAN_SCHEMA, PROVIDERS, ROOT_TITLE, dump, nav_links,
                       public_url, write_text)
 
@@ -226,7 +226,7 @@ def read_items_parquet(path: Path) -> list[dict]:
 
 # --------------------------------------------------------------- collection
 
-def overview_asset(eid: str, event_dir: Path, existing: dict | None) -> dict | None:
+def overview_asset(eid: str, event_dir: Path, existing: dict | None, projected: bool) -> dict | None:
     tif = OVERVIEW_DIR / f"{eid}.tif"
     meta = load_json(OVERVIEW_DIR / f"{eid}.json")
     target = event_dir / "overview.tif"
@@ -252,7 +252,9 @@ def overview_asset(eid: str, event_dir: Path, existing: dict | None) -> dict | N
             "eri:tiles_signature": meta["tiles_signature"],
             **file_fields(tif),
         }
-    if existing and "overview" in existing.get("assets", {}):
+    # No local overview: keep the published one (the sync skips unchanged
+    # events), unless the event has no map-projected tile left to show.
+    if existing and "overview" in existing.get("assets", {}) and projected:
         return existing["assets"]["overview"]
     return None
 
@@ -273,8 +275,7 @@ def item_assets_template(items: list[dict]) -> dict:
     return {"image": template}
 
 
-def write_collection(prefix: str, meta: dict, items: list[dict], from_published: bool,
-                     siblings: dict[str, list[tuple[str, str]]]) -> dict:
+def write_collection(prefix: str, meta: dict, items: list[dict], from_published: bool) -> dict:
     eid = items[0]["collection"]
     year = event_year(prefix)
     rel_dir = f"{year}/{eid}"
@@ -317,7 +318,10 @@ def write_collection(prefix: str, meta: dict, items: list[dict], from_published:
             **file_fields(parquet),
         },
     }
-    ov = overview_asset(eid, event_dir, existing)
+    projected = any(i["properties"].get("eri:georeferencing") != "none" for i in items)
+    ov = overview_asset(eid, event_dir, existing, projected)
+    if not ov:
+        (event_dir / "overview.tif").unlink(missing_ok=True)
     if ov:
         assets["overview"] = ov
     thumb = event_dir / "thumbnail.png"
@@ -390,8 +394,7 @@ def write_collection(prefix: str, meta: dict, items: list[dict], from_published:
              "eri:prefix", "eri:grid", "eri:bytes", "eri:cog_tiles", "eri:items_signature"]
     doc = {key: doc[key] for key in order if key in doc} | {k2: v for k2, v in doc.items() if k2 not in order}
     dump(event_dir / "collection.json", doc)
-    readme, agents = docs_gen.collection_docs(prefix, title, meta, doc, items, flight_stats, rel_dir,
-                                              siblings.get(year, []))
+    readme, agents = docs_gen.collection_docs(prefix, title, meta, doc, items, flight_stats, rel_dir)
     write_text(event_dir / "README.md", readme)
     write_text(event_dir / "AGENTS.md", agents)
     return doc
@@ -476,20 +479,9 @@ def main() -> int:
             sources.append((first, path))
     if not sources:
         sys.exit("nothing to assemble")
-    # Every collection the year catalogs will hold after this run, for the
-    # "related collections" of each: the existing ones and the ones built now.
-    known: dict[str, tuple[str, str]] = {}
-    for path in CATALOG.glob("[0-9][0-9][0-9][0-9]/*/collection.json"):
-        c = json.loads(path.read_text())
-        known[c["id"]] = (c["eri:prefix"], c["title"].split(":")[0])
-    for prefix, _ in sources:
-        known[event_id(prefix)] = (prefix, events.get(prefix, {}).get("title") or prefix.replace("_", " "))
-    siblings: dict[str, list[tuple[str, str]]] = defaultdict(list)
-    for eid, (prefix, title) in known.items():
-        siblings[event_year(prefix)].append((eid, title))
     for prefix, path in sources:
         items = read_items_parquet(path)
-        doc = write_collection(prefix, events.get(prefix, {}), items, args.from_published, siblings)
+        doc = write_collection(prefix, events.get(prefix, {}), items, args.from_published)
         print(f"{doc['id']}: {len(items):,} items, grid {doc['eri:grid']}", flush=True)
     write_years_and_root(events)
     (WORK / "assemble.done").parent.mkdir(parents=True, exist_ok=True)

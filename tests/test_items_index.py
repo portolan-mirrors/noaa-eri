@@ -57,7 +57,12 @@ def check(path: Path, base: Path) -> list[str]:
         errors.append(f"{rel}: duplicate ids in items.parquet")
     if set(table.column("collection").to_pylist()) != {doc["id"]}:
         errors.append(f"{rel}: items.parquet rows name another collection")
-    on_disk = [p.stem for p in path.parent.glob("*/*/*/*.json")]
+    on_disk = []
+    for item_path in path.parent.glob("*/*/*/*.json"):
+        item_id = json.loads(item_path.read_text()).get("id")
+        if item_id != item_path.stem:
+            errors.append(f"{item_path.relative_to(base)}: id {item_id!r} does not match its file name")
+        on_disk.append(item_id)
     missing_json = set(ids) - set(on_disk)
     extra_json = set(on_disk) - set(ids)
     if len(on_disk) != len(set(on_disk)):
@@ -76,7 +81,7 @@ def self_test() -> None:
         coll = Path(tmp) / "2000" / "x-2000"
         for iid in ("a", "b"):
             (coll / "f" / "c" / iid).mkdir(parents=True)
-            (coll / "f" / "c" / iid / f"{iid}.json").write_text("{}")
+            (coll / "f" / "c" / iid / f"{iid}.json").write_text(json.dumps({"id": iid}))
         table = pa.table({"id": ["a", "c"], "stac_version": ["1.1.0"] * 2, "assets": [{"k": 1}] * 2,
                           "bbox": [[0.0]] * 2, "geometry": [b""] * 2, "datetime": ["2000"] * 2,
                           "collection": ["x-2000"] * 2})
@@ -88,6 +93,13 @@ def self_test() -> None:
         found = check(coll / "collection.json", Path(tmp))
         if not any("without item JSON" in e for e in found):
             sys.exit(f"self-test: a same-count substitution passed the check ({found})")
+        # Same file names, but b.json holds item c: also a failure.
+        (coll / "f" / "c" / "b" / "b.json").write_text(json.dumps({"id": "c"}))
+        table = table.set_column(0, "id", pa.array(["a", "b"]))
+        pq.write_table(table.replace_schema_metadata({"geo": "{}"}), coll / "items.parquet")
+        found = check(coll / "collection.json", Path(tmp))
+        if not any("does not match its file name" in e for e in found):
+            sys.exit(f"self-test: an item JSON holding another id passed the check ({found})")
 
 
 self_test()

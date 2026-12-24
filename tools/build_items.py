@@ -53,7 +53,8 @@ def load(con) -> list[tuple]:
     con.execute(f"create view listing as select * from '{LISTING}'")
     # The newest successful probe of each (key, etag).
     con.execute(f"""create view probe as select * from (
-        select *, row_number() over (partition by key, etag order by filename desc) rn
+        select *, row_number() over (partition by key, etag
+                                     order by (mask is not null) desc, filename desc) rn
         from read_parquet('{PROBE_DIR}/*.parquet', filename=true, union_by_name=true)
         where error is null) where rn = 1""")
     if any(CHECKSUM_DIR.glob("*.parquet")):
@@ -67,7 +68,7 @@ def load(con) -> list[tuple]:
         datetime, bbox from '{UPSTREAM_INDEX}'""")
     return con.sql("""
         select l.key, l.size, l.etag, l.last_modified, p.width, p.height, p.bands, p.dtype,
-               p.compression, p.overviews, p.alpha, p.nodata, p.epsg, p.crs_wkt, p.transform,
+               p.compression, p.overviews, p.alpha, p.nodata, p.mask, p.epsg, p.crs_wkt, p.transform,
                p.west, p.south, p.east, p.north, p.cog, s.sha256, u.datetime, u.bbox,
                p.key is null as unprobed
         from listing l
@@ -197,7 +198,7 @@ def main() -> int:
     events = json.loads(EVENTS_FILE.read_text())
     con = duckdb.connect()
     cols = ["key", "size", "etag", "last_modified", "width", "height", "bands", "dtype", "compression",
-            "overviews", "alpha", "nodata", "epsg", "crs_wkt", "transform", "west", "south", "east", "north",
+            "overviews", "alpha", "nodata", "mask", "epsg", "crs_wkt", "transform", "west", "south", "east", "north",
             "cog", "sha256", "datetime", "bbox", "unprobed"]
     rows = [dict(zip(cols, r)) for r in load(con)]
     by_event: dict[str, list[dict]] = defaultdict(list)

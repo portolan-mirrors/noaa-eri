@@ -39,7 +39,7 @@ os.environ.pop("AWS_PROFILE", None)
 import duckdb  # noqa: E402
 import numpy as np  # noqa: E402
 import rasterio  # noqa: E402
-from rasterio.enums import Resampling  # noqa: E402
+from rasterio.enums import MaskFlags, Resampling  # noqa: E402
 from rasterio.transform import from_origin  # noqa: E402
 from rasterio.warp import reproject  # noqa: E402
 
@@ -72,13 +72,13 @@ def load_tiles(event: str) -> list[tuple]:
     cols = {r[0] for r in duckdb.sql(f"describe select * from '{path}'").fetchall()}
     code = '"proj:code"' if "proj:code" in cols else "null"
     inferred = '"eri:crs_inferred"' if "eri:crs_inferred" in cols else "null"
+    wkt = '"proj:wkt2"' if "proj:wkt2" in cols else "null"
     if "proj:transform" not in cols:
         return []  # every tile is an oblique photo with no geotransform
-    mask = '"eri:mask"' if "eri:mask" in cols else "'none'"
     return duckdb.sql(f"""
-        select assets.image.href, coalesce({code}, {inferred}) crs,
+        select assets.image.href, coalesce({code}, {wkt}, {inferred}) crs,
                "proj:transform", "proj:shape", bbox.xmin, bbox.ymin, bbox.xmax, bbox.ymax,
-               datetime, "eri:bands", "eri:etag", {mask}
+               datetime, "eri:bands", "eri:etag"
         from '{path}' where "eri:georeferencing" <> 'none' order by datetime, id""").fetchall()
 
 
@@ -87,8 +87,10 @@ def render_tile(grid, tile) -> tuple[int, int, np.ndarray] | str | None:
     window of the grid. Runs in a worker process: GDAL reads from threads of
     one process serialize, and scale only across processes. Returns (row0,
     col0, rgba), an error string, or None for a tile outside the grid."""
-    url, crs, tr, shape, w, s, e, n, _dt, _bands, _etag, mask_kind = tile
+    url, crs, tr, shape, w, s, e, n, _dt, _bands, _etag = tile
     res, x0, y0, width, height = grid
+    if not crs:
+        return f"{url}: no CRS to reproject from (proj:code, proj:wkt2 and eri:crs_inferred are all null)"
     col0 = max(0, int(math.floor((w - x0) / res)) - 1)
     col1 = min(width, int(math.ceil((e - x0) / res)) + 1)
     row0 = max(0, int(math.floor((y0 - n) / res)) - 1)
@@ -104,15 +106,16 @@ def render_tile(grid, tile) -> tuple[int, int, np.ndarray] | str | None:
             with rasterio.open(url) as ds:
                 rgb = ds.read([1, 2, 3], out_shape=(3, out_h, out_w), resampling=Resampling.average)
                 mask = ds.read_masks(1, out_shape=(out_h, out_w), resampling=Resampling.nearest)
+                all_valid = MaskFlags.all_valid in ds.mask_flag_enums[0]
             break
         except Exception as exc:  # noqa: BLE001 - retried
             err = repr(exc)
             time.sleep(3 * (attempt + 1))
     else:
         return f"{url}: {err}"
-    if mask_kind == "none":
-        # No alpha band and no nodata: the black collar is data to GDAL, so
-        # treat pure black as fill here.
+    if all_valid:
+        # No alpha band, nodata or mask band: the black collar is data to
+        # GDAL, so treat pure black as fill here.
         alpha = np.where(rgb.max(axis=0) > 0, 255, 0).astype("uint8")
     else:
         alpha = np.where(mask > 0, 255, 0).astype("uint8")
@@ -136,7 +139,11 @@ def paste(canvas, result) -> None:
 def build(event: str, pool, force: bool, skip_published: bool = False) -> dict | None:
     tiles = load_tiles(event)
     if not tiles:
-        return None  # only oblique photos: nothing to mosaic
+        # Only oblique photos: nothing to mosaic. Drop an overview left from
+        # an earlier tile set, so nothing downstream draws or lists it.
+        for stale in (OVERVIEW_DIR / f"{event}.tif", OVERVIEW_DIR / f"{event}.json"):
+            stale.unlink(missing_ok=True)
+        return None
     sig = tiles_signature(tiles)
     if skip_published and not force and published_signature(event) == sig:
         return {"unchanged": True}
@@ -163,20 +170,21 @@ def build(event: str, pool, force: bool, skip_published: bool = False) -> dict |
     for t in tiles:
         by_date.setdefault(t[8], []).append(t)
     for day in sorted(by_date):
-        todo = by_date[day]
-        # Up to three passes over a day's failed reads, still before the next
-        # day is pasted, so the stacking order holds.
-        for _attempt in range(3):
-            failed = []
-            for t, r in zip(todo, pool.map(render_tile, [grid] * len(todo), todo, chunksize=4)):
-                if isinstance(r, str):
-                    failed.append((t, r))
-                elif r is not None:
-                    paste(canvas, r)
-            todo = [t for t, _ in failed]
-            if not todo:
+        batch = by_date[day]
+        results = list(pool.map(render_tile, [grid] * len(batch), batch, chunksize=4))
+        # Up to two more passes over the failed reads, then paste the whole
+        # day in its original order, so a retry never changes the stacking.
+        for _attempt in range(2):
+            redo = [i for i, r in enumerate(results) if isinstance(r, str)]
+            if not redo:
                 break
-        errors += [r for _, r in failed]
+            for i, r in zip(redo, pool.map(render_tile, [grid] * len(redo), [batch[i] for i in redo])):
+                results[i] = r
+        for r in results:
+            if isinstance(r, str):
+                errors.append(r)
+            elif r is not None:
+                paste(canvas, r)
     if errors:
         # An incomplete mosaic is never saved under the full tiles signature:
         # the previous overview stays, and the next run tries again.

@@ -46,7 +46,7 @@ COLUMN_DOCS = {
     "eri:overviews": "Number of internal overview levels in the file.",
     "eri:bands": "Band count: 3 (RGB) or 4 (RGB plus an alpha band, by the file's color interpretation).",
     "eri:etag": "The object's ETag in NOAA's bucket listing when this item was built. It changes when NOAA replaces the file. Most are multipart ETags, not MD5 checksums.",
-    "eri:mask": "How GDAL masks the tile: alpha (by the alpha band), nodata (by eri:nodata, which then takes precedence over the alpha band) or none (no mask).",
+    "eri:mask": "How GDAL masks the tile: alpha (by the alpha band), nodata (by eri:nodata, which then takes precedence over the alpha band), internal (by a mask band stored in the file) or none (every pixel valid).",
     "eri:nodata": "The nodata value the file declares, or null.",
     "eri:crs_inferred": "For transform-only tiles: the NAD83 UTM zone (EPSG code) that puts the tile's centre on NOAA's footprint. Inferred by this mirror, not declared by NOAA.",
     "gsd": "Approximate ground sample distance in metres, from the pixel size at the tile centre.",
@@ -166,16 +166,8 @@ def collection_description(prefix: str, title: str, meta: dict, items: list[dict
             f"s3://noaa-eri-pds/{prefix}/. Read the agent guide before querying.")
 
 
-def related(doc: dict, siblings: list[tuple[str, str]]) -> list[str]:
-    """Links to the other collections of the same year (paths relative to this collection).
-
-    siblings is every (id, title) the run will leave in the year, passed in by
-    assemble.py, so a clean build writes the same links as a second build."""
-    return [f"[{t}](../{i}/README.md)" for i, t in sorted(siblings) if i != doc["id"]]
-
-
 def collection_docs(prefix: str, title: str, meta: dict, doc: dict, items: list[dict], fs: dict,
-                    rel_dir: str, siblings: list[tuple[str, str]]) -> tuple[str, str]:
+                    rel_dir: str) -> tuple[str, str]:
     url = public_url(f"{rel_dir}/items.parquet")
     n = len(items)
     total = sum(s["bytes"] for s in fs.values())
@@ -215,14 +207,17 @@ def collection_docs(prefix: str, title: str, meta: dict, doc: dict, items: list[
         limits.append(f"{comp['jpeg']:,} tiles use lossy JPEG compression inside the GeoTIFF.")
     masks = Counter(i["properties"].get("eri:mask") for i in items)
     if masks.get("none"):
-        limits.append(f"{masks['none']:,} tiles have no mask: no alpha band and no nodata value. "
-                      "Black pixels around the imaged area read as data. This mirror's overview treats pure "
-                      "black as transparent.")
+        limits.append(f"{masks['none']:,} tiles have no mask: no alpha band, no nodata value and no mask "
+                      "band. Black pixels around the imaged area read as data. This mirror's overview treats "
+                      "pure black as transparent in these tiles.")
     if masks.get("nodata"):
-        limits.append(f"{masks['nodata']:,} tiles have an alpha band and also declare nodata "
+        limits.append(f"{masks['nodata']:,} tiles declare nodata "
                       f"{', '.join(sorted({format(i['properties']['eri:nodata'], 'g') for i in items if i['properties'].get('eri:mask') == 'nodata'}))}. "
-                      "GDAL then masks by the nodata value and ignores the alpha band, so true black "
-                      "pixels inside the image read as nodata too.")
+                      "GDAL masks them by that value and ignores any alpha band, so true black pixels "
+                      "inside the image read as nodata too.")
+    if masks.get("internal"):
+        limits.append(f"{masks['internal']:,} tiles have 3 bands and an internal mask band, which GDAL "
+                      "applies when reading; other software may show the masked collar as black.")
     if georef.get("transform-only"):
         zones = sorted(z for z in crs if z.startswith("EPSG:269"))
         limits.append(f"{georef['transform-only']:,} tiles carry a geotransform in UTM metres but declare no CRS "
@@ -266,7 +261,6 @@ def collection_docs(prefix: str, title: str, meta: dict, doc: dict, items: list[
         intro = f"Imagery NOAA's National Geodetic Survey flew after {article}{title} to support emergency response."
         if meta.get("purpose"):
             intro += f" NOAA's viewer page for the event says: \"{meta['purpose']}\""
-    rel_md = related(doc, siblings)
     gsd_col = ", gsd" if any(i["properties"].get("gsd") for i in items) else ""
     files = [f"- `items.parquet`: the item index (stac-geoparquet), one row per tile: <{url}>"]
     if "overview" in doc["assets"]:
@@ -343,8 +337,11 @@ The tiles are under `s3://noaa-eri-pds/{prefix}/`. {via_md} This mirror's index 
 listing and each tile's GeoTIFF header, and cross-checked against NOAA's own stac-geoparquet index
 (`{HTTPS_BASE}noaa_eri_stac.parquet`).
 """
-    rel_line = ("Other collections of the same year: " + ", ".join(rel_md) + ".") if rel_md else \
-        f"No other collection is filed under {prefix[:4]}."
+    # Named by reference to the year catalog, which assemble.py always
+    # rewrites, so a partial rebuild cannot leave this list stale.
+    rel_line = (f"The other collections filed under {prefix[:4]} are listed in the [year catalog](../README.md). "
+                "A pre-event collection and an event collection join on `geometry` (`ST_Intersects`) for "
+                "before-and-after comparisons where both cover a place.")
     quirks = "\n".join(f"- {x}" for x in quirk_list) or "- None beyond the catalog-wide ones."
     agents = f"""# Agent guide: {title}
 
@@ -363,7 +360,8 @@ covers what is specific to this one.
 - `id` is unique within this collection only. Use (`collection`, `id`) across events.
 - `"eri:flight"` is NOAA's flight folder and the id source of the flight subcatalogs
   (lowercased, `_` to `-`).
-- `assets.image.href` minus `{HTTPS_BASE}` is the object key in `s3://noaa-eri-pds`.
+- `assets.image.href` minus `{HTTPS_BASE}`, percent-decoded once, is the object key in
+  `s3://noaa-eri-pds`. `"eri:etag"` is the key's ETag in the bucket listing.
 
 ## Coordinate reference systems here
 
@@ -408,7 +406,8 @@ def year_docs(year: str, colls: list[dict]) -> tuple[str, str]:
                     f"{t0} to {t1} | {n:,} | [README](./{c['id']}/README.md) |")
     readme = (f"# {year} events\n\n{nav_markdown(f'{year}/catalog.json')}\n\n"
               f"NOAA emergency response imagery whose bucket folder is filed under {year}, one collection per "
-              "folder. The dates are the acquisition days of the tiles.\n\n"
+              "folder. The dates are the first and last tile dates of each index; a pre-event collection "
+              "dated January 1 carries NOAA's placeholder date, as its README says.\n\n"
               + "\n".join(rows) + "\n\nLicense: U.S. public domain. Source: NOAA National Geodetic Survey "
               "(s3://noaa-eri-pds). See the [catalog README](../README.md).\n")
     agents = (f"# Agent guide: {year}\n\nA grouping catalog. Read the catalog's [AGENTS.md](../AGENTS.md) and the "

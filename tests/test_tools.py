@@ -165,13 +165,15 @@ def test_probe_pending() -> None:
         pdir = tmp / "probe"
         pdir.mkdir()
         write_listing(listing, [("E/f/a.tif", 1, "1"), ("E/f/b.tif", 1, "2"), ("E/f/c.tif", 1, "3")])
-        rows = [dict({k: None for k in probe.FIELDS}, key="E/f/a.tif", etag="1"),
+        rows = [dict({k: None for k in probe.FIELDS}, key="E/f/a.tif", etag="1", mask="alpha"),
+                dict({k: None for k in probe.FIELDS}, key="E/f/c.tif", etag="3"),  # from before the mask field
                 dict({k: None for k in probe.FIELDS}, key="E/f/b.tif", etag="2", error="boom")]
         pq.write_table(pa.table({k: pa.array([r[k] for r in rows], t) for k, t in probe.FIELDS.items()}),
                        pdir / "shard-1.parquet")
         probe.LISTING, probe.PROBE_DIR = listing, pdir
         todo = [t[0] for t in probe.pending(None)]
-        check(todo == ["E/f/b.tif", "E/f/c.tif"], "probe retries failures and skips successes")
+        check(todo == ["E/f/b.tif", "E/f/c.tif"],
+              "probe retries failures and rows without a mask, and skips successes")
 
 
 def test_hash_main_end_to_end() -> None:
