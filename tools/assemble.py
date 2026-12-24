@@ -32,6 +32,7 @@ import hashlib
 import json
 import math
 import shutil
+import subprocess
 import sys
 import urllib.request
 from collections import defaultdict
@@ -233,16 +234,17 @@ def published_assets(remote: dict | None) -> dict:
 
 def overview_asset(eid: str, event_dir: Path, existing: dict | None, projected: bool,
                    published: bool) -> dict | None:
-    """The overview asset. existing is the published collection.json when
-    published is true, else the tracked one."""
+    """The overview asset. existing is the tracked collection.json; for an
+    event rebuilt from its publication (published), verify_publication()
+    has checked that it is the published one."""
     tif = OVERVIEW_DIR / f"{eid}.tif"
     meta = load_json(OVERVIEW_DIR / f"{eid}.json")
     target = event_dir / "overview.tif"
     if not projected:
         return None  # oblique photos only: nothing to show, whatever work/ holds
     if published:
-        # Rebuilt from its published index: the published overview, never a
-        # local one, which may come from a newer tile set than that index.
+        # The published overview, never a local one, which may come from a
+        # newer tile set than the published index.
         target.unlink(missing_ok=True)
         return published_assets(existing).get("overview")
     now = overview.tiles_signature(overview.load_tiles(eid))
@@ -341,34 +343,17 @@ def write_collection(prefix: str, meta: dict, items: list[dict], from_published:
         },
     }
     projected = any(i["properties"].get("eri:georeferencing") != "none" for i in items)
-    remote = None
-    if from_published:
-        remote = fetch_published_collection(eid, year)
-        # The index and collection.json are separate uploads: accept them
-        # only as one publication.
-        if published_assets(remote).get("items", {}).get("file:checksum") != assets["items"]["file:checksum"]:
-            sys.exit(f"{eid}: the published items.parquet does not match the published collection.json "
-                     "(a partial publish?); publish again before rebuilding from it")
-    ov = overview_asset(eid, event_dir, remote if from_published else existing, projected, from_published)
+    ov = overview_asset(eid, event_dir, existing, projected, from_published)
     if not ov:
         (event_dir / "overview.tif").unlink(missing_ok=True)
     if ov:
         assets["overview"] = ov
     thumb = event_dir / "thumbnail.png"
     if from_published:
-        # The published image and its asset, whatever the workspace holds.
-        published_thumb = published_assets(remote).get("thumbnail")
-        if published_thumb:
-            download(public_url(f"{year}/{eid}/thumbnail.png"), thumb)
-            if file_fields(thumb)["file:checksum"] != published_thumb.get("file:checksum"):
-                sys.exit(f"{eid}: the published thumbnail.png does not match the published collection.json "
-                         "(a partial publish?); publish again before rebuilding from it")
-            assets["thumbnail"] = published_thumb
-        else:
-            thumb.unlink(missing_ok=True)
-        # The image may now differ from what thumbnail.py last drew: drop its
-        # stamp, so the next local build checks or redraws it.
-        (OVERVIEW_DIR / f"{eid}.thumbnail.json").unlink(missing_ok=True)
+        # The tracked image, which verify_publication() checked is the
+        # published one.
+        if "thumbnail" in published_assets(existing):
+            assets["thumbnail"] = existing["assets"]["thumbnail"]
     elif thumb.exists():
         stamp = load_json(OVERVIEW_DIR / f"{eid}.thumbnail.json") or {}
         old = (existing or {}).get("assets", {}).get("thumbnail") or {}
@@ -500,14 +485,54 @@ def download(url: str, target: Path) -> Path:
     return target
 
 
-def fetch_published(eid: str, year: str) -> Path:
-    return download(public_url(f"{year}/{eid}/items.parquet"), CATALOG / year / eid / "items.parquet")
+STAGE = WORK / "published"
 
 
-def fetch_published_collection(eid: str, year: str) -> dict:
-    """The published collection.json, read without touching the tracked one."""
-    with urllib.request.urlopen(public_url(f"{year}/{eid}/collection.json"), timeout=60) as r:
-        return json.load(r)
+def verify_publication(eid: str, year: str) -> Path:
+    """Check that an event's publication is whole and is what git tracks,
+    before anything under catalog/ is written; return its staged index.
+
+    The tracked collection.json and thumbnail.png must be committed as they
+    are, the published collection.json must equal the tracked one, and the
+    published items.parquet, overview.tif and thumbnail.png must have the
+    checksums it records. publish.py uploads files one by one, so a failed
+    publish can leave a mix; this refuses to adopt one."""
+    rel = f"{year}/{eid}"
+    event_dir = CATALOG / year / eid
+
+    def fail(why: str):
+        sys.exit(f"{eid}: {why}; cannot rebuild it from its publication")
+
+    tracked_files = [event_dir / "collection.json", event_dir / "thumbnail.png"]
+    if subprocess.run(["git", "ls-files", "--error-unmatch", str(tracked_files[0])], cwd=CATALOG,
+                      capture_output=True).returncode:
+        fail("its collection.json is not committed")
+    dirty = subprocess.run(["git", "status", "--porcelain", "--", *map(str, tracked_files)], cwd=CATALOG,
+                           capture_output=True, text=True, check=True).stdout.strip()
+    if dirty:
+        fail(f"uncommitted changes to its collection.json or thumbnail.png:\n{dirty}")
+    tracked = json.loads(tracked_files[0].read_text())
+    with urllib.request.urlopen(public_url(f"{rel}/collection.json"), timeout=60) as r:
+        if json.load(r) != tracked:
+            fail("the published collection.json differs from the committed one")
+    stage = STAGE / eid
+    shutil.rmtree(stage, ignore_errors=True)
+    assets = tracked.get("assets", {})
+    for key, name in (("items", "items.parquet"), ("overview", "overview.tif"), ("thumbnail", "thumbnail.png")):
+        if key not in assets:
+            continue
+        got = file_fields(download(public_url(f"{rel}/{name}"), stage / name))["file:checksum"]
+        if got != assets[key].get("file:checksum"):
+            fail(f"the published {name} does not match its collection.json (a partial publish?)")
+    if "thumbnail" in assets and file_fields(tracked_files[1])["file:checksum"] != assets["thumbnail"]["file:checksum"]:
+        fail("the committed thumbnail.png does not match its collection.json")
+    return stage / "items.parquet"
+
+
+def adopt_published(eid: str, year: str, staged: Path) -> Path:
+    target = CATALOG / year / eid / "items.parquet"
+    shutil.copyfile(staged, target)
+    return target
 
 
 def main() -> int:
@@ -527,8 +552,9 @@ def main() -> int:
     # (prefix, items file, published): published sources keep the downloaded
     # file as the mirror and are not rewritten.
     sources: list[tuple[str, Path, bool]] = []
+    fallback: list[str] = []
     if args.from_published:
-        sources = [(prefix, fetch_published(eid, year), True) for eid, (prefix, year) in tracked.items()]
+        fallback = list(tracked)
     else:
         wanted = set(args.events.split(",")) if args.events else None
         for path in sorted(ITEMS_DIR.glob("*.parquet")):
@@ -538,8 +564,10 @@ def main() -> int:
             sources.append((first, path, False))
         if args.fill_from_published:
             local = {p.stem for p in ITEMS_DIR.glob("*.parquet")}
-            sources += [(prefix, fetch_published(eid, year), True)
-                        for eid, (prefix, year) in tracked.items() if eid not in local]
+            fallback = [eid for eid in tracked if eid not in local]
+    # Every publication is checked before any event is written.
+    staged = {eid: verify_publication(eid, tracked[eid][1]) for eid in fallback}
+    sources += [(tracked[eid][0], adopt_published(eid, tracked[eid][1], staged[eid]), True) for eid in fallback]
     if not sources:
         sys.exit("nothing to assemble")
     for prefix, path, published in sources:
