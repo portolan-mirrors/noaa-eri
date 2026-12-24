@@ -57,6 +57,7 @@ def test_tile_rule() -> None:
     check(tp("2024_Hurricane_Helene/20240927a_RGB/raw/x.tif") is None, "raw frames are not tiles")
     check(tp("2024_Hurricane_Helene/20240927a_RGB/x.jpg") is None, "a JPEG is not a tile")
     check(eri_common.event_id("2024_Hurricane_Helene") == "2024-hurricane-helene", "event id")
+    check(eri_common.href("E/f/a#1 b.tif").endswith("/E/f/a%231%20b.tif"), "hrefs percent-encode the key")
 
 
 def test_shards() -> None:

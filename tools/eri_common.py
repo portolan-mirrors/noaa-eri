@@ -8,6 +8,7 @@ from __future__ import annotations
 import os
 import re
 from pathlib import Path
+from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parent.parent
 # ERI_WORK and ERI_TILE_BASE exist for tests/test_tools.py, which runs the
@@ -79,9 +80,9 @@ def item_id(stem: str) -> str:
 
 def href(key: str) -> str:
     """The public URL of an object: what the catalog links to."""
-    return HTTPS_BASE + key
+    return HTTPS_BASE + quote(key, safe="/")
 
 
 def tile_url(key: str) -> str:
     """Where the shard tools read an object from (href unless testing)."""
-    return TILE_BASE + key
+    return TILE_BASE + quote(key, safe="/")
