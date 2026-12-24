@@ -2,10 +2,9 @@
 """Render catalog/<year>/<event>/thumbnail.png from the event's overview.
 
 The image is the overview mosaic (work/overviews/<event>.tif) drawn over the
-Esri World Light Gray canvas, framed 3:2 in Web Mercator the way the
-portolan-thumbnails skill's frame.py frames a bbox: a 5% margin on each axis,
-then the short axis widened to 3:2, but by at most 2.5 times the data's own
-span. The skill renders vector styles with chiitiler; this collection's data
+Esri World Light Gray canvas, framed 3:2 in Web Mercator as the
+portolan-thumbnails skill's frame.py frames a bbox (a 5% margin on each axis,
+then the short axis widened to 3:2), but with no cap on the widening. The skill renders vector styles with chiitiler; this collection's data
 is a raster, so the same framing is drawn here with rasterio instead.
 
 An event with no overview, because every tile is an oblique photo with no
@@ -47,7 +46,7 @@ BASEMAP = ("https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/"
            "World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}")
 TILE_CACHE = WORK / "basemap"
 WIDTH, HEIGHT = 600, 400
-TARGET, MARGIN, MAX_CONTEXT = 1.5, 0.05, 2.5
+TARGET, MARGIN = 1.5, 0.05
 MIN_COVER = 0.03
 FOOTPRINT_RGB = (217, 95, 2)
 R = 6378137.0
@@ -64,20 +63,14 @@ def my(lat: float) -> float:
 
 
 def frame(bbox: list[float]) -> tuple[float, float, float, float]:
-    """The skill's full-extent framing, in Web Mercator metres."""
+    """The bbox plus a 5% margin per axis, then the short axis widened to
+    exactly 3:2, in Web Mercator metres. Unlike the skill's frame.py, the
+    widening is not capped: the card is always 3:2, so a long, thin flight
+    track gets more basemap around it rather than a stretched image."""
     w, s, e, n = bbox
     x0, x1, y0, y1 = mx(w), mx(e), my(s), my(n)
     dx, dy = (x1 - x0) * MARGIN, (y1 - y0) * MARGIN
     x0, x1, y0, y1 = x0 - dx, x1 + dx, y0 - dy, y1 + dy
-    data_w, data_h = x1 - x0, y1 - y0
-    if data_w / data_h < TARGET:
-        pad = (min(data_h * TARGET, data_w * MAX_CONTEXT) - data_w) / 2
-        x0, x1 = x0 - pad, x1 + pad
-    elif data_w / data_h > TARGET:
-        pad = (min(data_w / TARGET, data_h * MAX_CONTEXT) - data_h) / 2
-        y0, y1 = y0 - pad, y1 + pad
-    # Whatever the cap left, draw the frame at exactly 3:2 by padding the
-    # short axis: the image is always WIDTH x HEIGHT.
     fw, fh = x1 - x0, y1 - y0
     if fw / fh < TARGET:
         pad = (fh * TARGET - fw) / 2

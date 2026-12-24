@@ -48,12 +48,13 @@ from eri_common import CATALOG, id_year, ITEMS_DIR, OVERVIEW_DIR  # noqa: E402
 MAX_PX = 2048
 
 
-def tiles_signature(rows: list[tuple]) -> str:
-    """A digest of the (href, file:size) pairs the overview is built from:
-    a tile added, removed or replaced by one of another size changes it."""
+def tiles_signature(tiles: list[tuple]) -> str:
+    """A digest of everything an overview is drawn from: each tile's href,
+    ETag (a replaced file), date (the paste order), CRS, transform, shape and
+    footprint. Checksums are left out, so their backfill rebuilds nothing."""
     h = hashlib.sha256()
-    for r in sorted(rows):
-        h.update(f"{r[0]}\0{r[1]}\0".encode())
+    for t in sorted(tiles, key=lambda t: t[0]):
+        h.update(repr((t[0], t[10], str(t[8]), t[1], list(t[2]), list(t[3]), t[4:8])).encode())
     return h.hexdigest()
 
 
@@ -73,10 +74,11 @@ def load_tiles(event: str) -> list[tuple]:
     inferred = '"eri:crs_inferred"' if "eri:crs_inferred" in cols else "null"
     if "proj:transform" not in cols:
         return []  # every tile is an oblique photo with no geotransform
+    mask = '"eri:mask"' if "eri:mask" in cols else "'none'"
     return duckdb.sql(f"""
         select assets.image.href, coalesce({code}, {inferred}) crs,
                "proj:transform", "proj:shape", bbox.xmin, bbox.ymin, bbox.xmax, bbox.ymax,
-               datetime, "eri:bands", assets.image."file:size"
+               datetime, "eri:bands", "eri:etag", {mask}
         from '{path}' where "eri:georeferencing" <> 'none' order by datetime, id""").fetchall()
 
 
@@ -85,7 +87,7 @@ def render_tile(grid, tile) -> tuple[int, int, np.ndarray] | str | None:
     window of the grid. Runs in a worker process: GDAL reads from threads of
     one process serialize, and scale only across processes. Returns (row0,
     col0, rgba), an error string, or None for a tile outside the grid."""
-    url, crs, tr, shape, w, s, e, n, _dt, _bands, _size = tile
+    url, crs, tr, shape, w, s, e, n, _dt, _bands, _etag, mask_kind = tile
     res, x0, y0, width, height = grid
     col0 = max(0, int(math.floor((w - x0) / res)) - 1)
     col1 = min(width, int(math.ceil((e - x0) / res)) + 1)
@@ -108,7 +110,12 @@ def render_tile(grid, tile) -> tuple[int, int, np.ndarray] | str | None:
             time.sleep(3 * (attempt + 1))
     else:
         return f"{url}: {err}"
-    alpha = np.where((mask > 0) & (rgb.max(axis=0) > 0), 255, 0).astype("uint8")
+    if mask_kind == "none":
+        # No alpha band and no nodata: the black collar is data to GDAL, so
+        # treat pure black as fill here.
+        alpha = np.where(rgb.max(axis=0) > 0, 255, 0).astype("uint8")
+    else:
+        alpha = np.where(mask > 0, 255, 0).astype("uint8")
     src = np.concatenate([rgb, alpha[None]], axis=0)
     a, b, c, d, ee, f = tr
     src_transform = rasterio.Affine(a * shape[1] / out_w, b, c, d, ee * shape[0] / out_h, f)
@@ -130,7 +137,7 @@ def build(event: str, pool, force: bool, skip_published: bool = False) -> dict |
     tiles = load_tiles(event)
     if not tiles:
         return None  # only oblique photos: nothing to mosaic
-    sig = tiles_signature([(t[0], t[10]) for t in tiles])
+    sig = tiles_signature(tiles)
     if skip_published and not force and published_signature(event) == sig:
         return {"unchanged": True}
     meta_path = OVERVIEW_DIR / f"{event}.json"
@@ -156,13 +163,24 @@ def build(event: str, pool, force: bool, skip_published: bool = False) -> dict |
     for t in tiles:
         by_date.setdefault(t[8], []).append(t)
     for day in sorted(by_date):
-        for r in pool.map(render_tile, [grid] * len(by_date[day]), by_date[day], chunksize=4):
-            if isinstance(r, str):
-                errors.append(r)
-            elif r is not None:
-                paste(canvas, r)
-    if len(errors) > len(tiles) * 0.01:
-        sys.exit(f"{event}: {len(errors)} tile reads failed, first: {errors[0]}")
+        todo = by_date[day]
+        # Up to three passes over a day's failed reads, still before the next
+        # day is pasted, so the stacking order holds.
+        for _attempt in range(3):
+            failed = []
+            for t, r in zip(todo, pool.map(render_tile, [grid] * len(todo), todo, chunksize=4)):
+                if isinstance(r, str):
+                    failed.append((t, r))
+                elif r is not None:
+                    paste(canvas, r)
+            todo = [t for t, _ in failed]
+            if not todo:
+                break
+        errors += [r for _, r in failed]
+    if errors:
+        # An incomplete mosaic is never saved under the full tiles signature:
+        # the previous overview stays, and the next run tries again.
+        sys.exit(f"{event}: {len(errors)} tile reads failed after retries, first: {errors[0]}")
     OVERVIEW_DIR.mkdir(parents=True, exist_ok=True)
     tmp = out.with_suffix(".tmp.tif")
     profile = dict(driver="COG", width=width, height=height, count=4, dtype="uint8", crs="EPSG:4326",

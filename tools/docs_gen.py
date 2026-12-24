@@ -7,7 +7,6 @@ queries (tests/test_doc_queries.py runs them against the published index).
 """
 from __future__ import annotations
 
-import json
 import re
 import statistics
 from collections import Counter
@@ -46,6 +45,7 @@ COLUMN_DOCS = {
     "eri:compression": "TIFF compression read from the header: jpeg, lzw, deflate, none and so on.",
     "eri:overviews": "Number of internal overview levels in the file.",
     "eri:bands": "Band count: 3 (RGB) or 4 (RGB plus an alpha band, by the file's color interpretation).",
+    "eri:etag": "The object's ETag in NOAA's bucket listing when this item was built. It changes when NOAA replaces the file. Most are multipart ETags, not MD5 checksums.",
     "eri:mask": "How GDAL masks the tile: alpha (by the alpha band), nodata (by eri:nodata, which then takes precedence over the alpha band) or none (no mask).",
     "eri:nodata": "The nodata value the file declares, or null.",
     "eri:crs_inferred": "For transform-only tiles: the NAD83 UTM zone (EPSG code) that puts the tile's centre on NOAA's footprint. Inferred by this mirror, not declared by NOAA.",
@@ -166,19 +166,16 @@ def collection_description(prefix: str, title: str, meta: dict, items: list[dict
             f"s3://noaa-eri-pds/{prefix}/. Read the agent guide before querying.")
 
 
-def related(prefix: str, doc: dict) -> list[str]:
-    """Links to the other collections of the same year (paths relative to this collection)."""
-    year = prefix[:4]
-    out = []
-    for path in sorted((CATALOG / year).glob("*/collection.json")):
-        other = json.loads(path.read_text())
-        if other["id"] != doc["id"]:
-            out.append(f"[{other['title'].split(':')[0]}](../{other['id']}/README.md)")
-    return out
+def related(doc: dict, siblings: list[tuple[str, str]]) -> list[str]:
+    """Links to the other collections of the same year (paths relative to this collection).
+
+    siblings is every (id, title) the run will leave in the year, passed in by
+    assemble.py, so a clean build writes the same links as a second build."""
+    return [f"[{t}](../{i}/README.md)" for i, t in sorted(siblings) if i != doc["id"]]
 
 
 def collection_docs(prefix: str, title: str, meta: dict, doc: dict, items: list[dict], fs: dict,
-                    rel_dir: str) -> tuple[str, str]:
+                    rel_dir: str, siblings: list[tuple[str, str]]) -> tuple[str, str]:
     url = public_url(f"{rel_dir}/items.parquet")
     n = len(items)
     total = sum(s["bytes"] for s in fs.values())
@@ -246,6 +243,7 @@ def collection_docs(prefix: str, title: str, meta: dict, doc: dict, items: list[
     if hashed < n:
         limits.append(f"{n - hashed:,} of {n:,} tiles have no `file:checksum` yet. NOAA's ETags are multipart "
                       "hashes, so the sync reads each tile once to compute a sha256 and adds it on a later run.")
+    quirk_list = list(limits)  # the agent guide's quirks: data limitations only
     if meta.get("disclaimer"):
         limits.append("NOAA's viewer page states: \"The data provided on this site is for informational and planning "
                       "purposes only. Absolutely no accuracy or completeness guarantee is implied or intended.\"")
@@ -268,7 +266,16 @@ def collection_docs(prefix: str, title: str, meta: dict, doc: dict, items: list[
         intro = f"Imagery NOAA's National Geodetic Survey flew after {article}{title} to support emergency response."
         if meta.get("purpose"):
             intro += f" NOAA's viewer page for the event says: \"{meta['purpose']}\""
-    rel_md = related(prefix, doc)
+    rel_md = related(doc, siblings)
+    gsd_col = ", gsd" if any(i["properties"].get("gsd") for i in items) else ""
+    files = [f"- `items.parquet`: the item index (stac-geoparquet), one row per tile: <{url}>"]
+    if "overview" in doc["assets"]:
+        files.append("- `overview.tif`: an RGBA overview mosaic built from the tiles' internal overviews, "
+                     "for browsing only.")
+    if "thumbnail" in doc["assets"]:
+        files.append(f"- `thumbnail.png`: {doc['assets']['thumbnail']['description'][0].lower()}"
+                     f"{doc['assets']['thumbnail']['description'][1:]}")
+    files_md = "\n".join(files)
     readme = f"""# {doc['title']}
 
 {nav_markdown(rel_dir + '/collection.json')}
@@ -289,9 +296,7 @@ inferred zone for files that declare none.
 
 ## Files
 
-- `items.parquet`: the item index (stac-geoparquet), one row per tile: <{url}>
-- `overview.tif`: an RGBA overview mosaic built from the tiles' internal overviews, for browsing only.
-- `thumbnail.png`: the overview over a basemap.
+{files_md}
 
 ## Quickstart
 
@@ -340,7 +345,7 @@ listing and each tile's GeoTIFF header, and cross-checked against NOAA's own sta
 """
     rel_line = ("Other collections of the same year: " + ", ".join(rel_md) + ".") if rel_md else \
         f"No other collection is filed under {prefix[:4]}."
-    quirks = "\n".join(f"- {x}" for x in limits[:-1]) or "- None beyond the catalog-wide ones."
+    quirks = "\n".join(f"- {x}" for x in quirk_list) or "- None beyond the catalog-wide ones."
     agents = f"""# Agent guide: {title}
 
 Read the catalog's [AGENTS.md](../../AGENTS.md) first: it covers what is common to every event. This file
@@ -374,7 +379,7 @@ mixing tiles of different CRSs.
 ## Recipe: the newest tile at a point
 
 ```sql
-SELECT id, "eri:flight", datetime, assets.image.href AS url, gsd
+SELECT id, "eri:flight", datetime, assets.image.href AS url{gsd_col}
 FROM read_parquet('{url}')
 WHERE ST_Intersects(geometry, ST_Point({px}, {py}))
 ORDER BY datetime DESC LIMIT 1;
@@ -402,7 +407,8 @@ def year_docs(year: str, colls: list[dict]) -> tuple[str, str]:
         rows.append(f"| [{c['title'].split(':')[0]}]({browser_url(f'{year}/{c['id']}/collection.json')}) | "
                     f"{t0} to {t1} | {n:,} | [README](./{c['id']}/README.md) |")
     readme = (f"# {year} events\n\n{nav_markdown(f'{year}/catalog.json')}\n\n"
-              f"NOAA emergency response imagery flown in {year}, one collection per event.\n\n"
+              f"NOAA emergency response imagery whose bucket folder is filed under {year}, one collection per "
+              "folder. The dates are the acquisition days of the tiles.\n\n"
               + "\n".join(rows) + "\n\nLicense: U.S. public domain. Source: NOAA National Geodetic Survey "
               "(s3://noaa-eri-pds). See the [catalog README](../README.md).\n")
     agents = (f"# Agent guide: {year}\n\nA grouping catalog. Read the catalog's [AGENTS.md](../AGENTS.md) and the "

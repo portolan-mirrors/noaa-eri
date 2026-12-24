@@ -158,6 +158,9 @@ def make_item(event: str, flight: str, stem: str, row: dict, qualify: bool) -> d
         "eri:bands": row["bands"],
         # How GDAL masks the tile: by its alpha band, by a nodata value, or
         # not at all (3-band tiles with neither).
+        # The listed ETag: joins with a bucket listing, and changes when NOAA
+        # replaces the file.
+        "eri:etag": row["etag"],
         "eri:mask": "alpha" if row["alpha"] else ("nodata" if row["nodata"] is not None else "none"),
         "eri:nodata": row["nodata"],
         "proj:shape": [row["height"], row["width"]],

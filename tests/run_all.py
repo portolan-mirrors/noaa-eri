@@ -13,7 +13,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 
 TESTS = [
-    "test_setup.py",       # delete this one once setup is done
+    "test_tools.py",       # offline tests of the bucket tools
+    "test_items_index.py", # every collection has a matching items.parquet
     "test_links.py",
     "test_publish.py",
     "test_upload_data.py",

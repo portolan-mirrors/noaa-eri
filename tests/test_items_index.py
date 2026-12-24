@@ -9,7 +9,7 @@ For each catalog/<year>/<event>/collection.json:
   --from-published` downloads it), is stac-geoparquet with the columns a
   reader needs (id, stac_version, assets, bbox, geometry, datetime), holds
   table:row_count rows and as many distinct ids;
-- one item JSON on disk per row.
+- the item JSON files on disk are exactly the rows, id for id.
 
 Fails when a collection has no index, so a new event can never be published
 without one.
@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import json
 import sys
+import tempfile
 from pathlib import Path
 
 import pyarrow.parquet as pq
@@ -28,29 +29,24 @@ ROOT = Path(__file__).resolve().parent.parent
 CATALOG = ROOT / "catalog"
 REQUIRED = {"id", "stac_version", "assets", "bbox", "geometry", "datetime", "collection"}
 
-errors: list[str] = []
-collections = sorted(CATALOG.glob("[0-9][0-9][0-9][0-9]/*/collection.json"))
-if not collections:
-    errors.append("no collections under catalog/<year>/")
-for path in collections:
-    rel = path.relative_to(ROOT)
+def check(path: Path, base: Path) -> list[str]:
+    """The problems with one collection.json and its items.parquet."""
+    errors: list[str] = []
+    rel = path.relative_to(base)
     doc = json.loads(path.read_text())
     asset = doc.get("assets", {}).get("items")
     if not asset:
-        errors.append(f"{rel}: no items asset")
-        continue
+        return [f"{rel}: no items asset"]
     if asset.get("href") != "./items.parquet" or "collection-mirror" not in asset.get("roles", []) \
             or asset.get("type") != "application/vnd.apache.parquet":
         errors.append(f"{rel}: the items asset is not ./items.parquet with role collection-mirror")
     parquet = path.parent / "items.parquet"
     if not parquet.exists():
-        errors.append(f"{rel}: items.parquet is missing")
-        continue
-    table = pq.read_table(parquet, columns=None)
+        return errors + [f"{rel}: items.parquet is missing"]
+    table = pq.read_table(parquet)
     missing = REQUIRED - set(table.column_names)
     if missing:
-        errors.append(f"{rel}: items.parquet lacks {sorted(missing)}")
-        continue
+        return errors + [f"{rel}: items.parquet lacks {sorted(missing)}"]
     meta = pq.read_metadata(parquet).metadata or {}
     if b"geo" not in meta:
         errors.append(f"{rel}: items.parquet has no GeoParquet 'geo' metadata")
@@ -61,9 +57,46 @@ for path in collections:
         errors.append(f"{rel}: duplicate ids in items.parquet")
     if set(table.column("collection").to_pylist()) != {doc["id"]}:
         errors.append(f"{rel}: items.parquet rows name another collection")
-    on_disk = sum(1 for _ in path.parent.glob("*/*/*/*.json"))
-    if on_disk != len(ids):
-        errors.append(f"{rel}: {on_disk} item JSON files on disk, {len(ids)} rows in items.parquet")
+    on_disk = [p.stem for p in path.parent.glob("*/*/*/*.json")]
+    missing_json = set(ids) - set(on_disk)
+    extra_json = set(on_disk) - set(ids)
+    if len(on_disk) != len(set(on_disk)):
+        errors.append(f"{rel}: an item id appears twice in the tree")
+    if missing_json or extra_json:
+        errors.append(f"{rel}: {len(missing_json)} rows without item JSON (e.g. {sorted(missing_json)[:2]}), "
+                      f"{len(extra_json)} item JSON files without a row (e.g. {sorted(extra_json)[:2]})")
+    return errors
+
+
+def self_test() -> None:
+    """A tree with items a and b and an index with rows a and c must fail."""
+    import pyarrow as pa
+
+    with tempfile.TemporaryDirectory() as tmp:
+        coll = Path(tmp) / "2000" / "x-2000"
+        for iid in ("a", "b"):
+            (coll / "f" / "c" / iid).mkdir(parents=True)
+            (coll / "f" / "c" / iid / f"{iid}.json").write_text("{}")
+        table = pa.table({"id": ["a", "c"], "stac_version": ["1.1.0"] * 2, "assets": [{"k": 1}] * 2,
+                          "bbox": [[0.0]] * 2, "geometry": [b""] * 2, "datetime": ["2000"] * 2,
+                          "collection": ["x-2000"] * 2})
+        table = table.replace_schema_metadata({"geo": "{}"})
+        pq.write_table(table, coll / "items.parquet")
+        (coll / "collection.json").write_text(json.dumps({"id": "x-2000", "assets": {"items": {
+            "href": "./items.parquet", "roles": ["collection-mirror"], "type": "application/vnd.apache.parquet",
+            "table:row_count": 2}}}))
+        found = check(coll / "collection.json", Path(tmp))
+        if not any("without item JSON" in e for e in found):
+            sys.exit(f"self-test: a same-count substitution passed the check ({found})")
+
+
+self_test()
+errors: list[str] = []
+collections = sorted(CATALOG.glob("[0-9][0-9][0-9][0-9]/*/collection.json"))
+if not collections:
+    errors.append("no collections under catalog/<year>/")
+for path in collections:
+    errors += check(path, ROOT)
 
 for e in errors:
     print(f"error  {e}")
