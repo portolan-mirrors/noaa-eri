@@ -22,9 +22,14 @@ on:
         description: "stop each shard cleanly after this many minutes"
         type: number
         default: 330
+      resume_run_id:
+        description: "optional: a previous backfill run whose shard artifacts to continue from"
+        type: string
+        default: ""
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   list:
@@ -52,6 +57,9 @@ jobs:
     timeout-minutes: 350
     strategy:
       fail-fast: false
+      # The portolan-mirrors organization shares one pool of runners: leave
+      # room for the other mirrors' CI.
+      max-parallel: 12
       matrix:
         shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19,
                 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31]
@@ -67,6 +75,16 @@ jobs:
         with:
           name: listing
           path: work/listing
+      # Continue a time-limited shard: restore what it already finished, so
+      # the tool skips it and the new artifact holds old and new results.
+      - if: inputs.resume_run_id != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          name: ${{ inputs.task }}-${{ matrix.shard }}
+          path: work
+          run-id: ${{ inputs.resume_run_id }}
+          github-token: ${{ github.token }}
       - name: Run the shard
         env:
           TASK: ${{ inputs.task }}
@@ -79,8 +97,10 @@ jobs:
           else
             python tools/hash_assets.py --workers 16 --shard "$SHARD/32" --max-minutes "$MAX_MINUTES"
           fi
-      # Upload whatever finished, even after a failure, so a rerun only
-      # redoes what is missing.
+      # Exit status 3 means the shard stopped at its time limit with tiles
+      # left: the job fails, so the run shows it, and its artifact carries
+      # what finished. Upload that even after a failure; resume_run_id
+      # continues from it.
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

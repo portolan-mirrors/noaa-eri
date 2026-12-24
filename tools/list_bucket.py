@@ -29,31 +29,39 @@ def client():
                                       retries={"max_attempts": 10, "mode": "standard"}))
 
 
-def top_prefixes(s3) -> list[str]:
-    out = []
+def top_level(s3) -> tuple[list[str], list[tuple]]:
+    """The top-level prefixes, and the objects at the bucket root."""
+    prefixes, rows = [], []
     for page in s3.get_paginator("list_objects_v2").paginate(Bucket=BUCKET, Delimiter="/"):
-        out += [p["Prefix"] for p in page.get("CommonPrefixes", [])]
-    return out
+        prefixes += [p["Prefix"] for p in page.get("CommonPrefixes", [])]
+        rows += [row(o) for o in page.get("Contents", [])]
+    return prefixes, rows
+
+
+def row(o: dict) -> tuple:
+    return (o["Key"], o["Size"], o["ETag"].strip('"'), o["LastModified"])
 
 
 def list_prefix(s3, prefix: str) -> list[tuple]:
     rows = []
     for page in s3.get_paginator("list_objects_v2").paginate(Bucket=BUCKET, Prefix=prefix):
-        for o in page.get("Contents", []):
-            rows.append((o["Key"], o["Size"], o["ETag"].strip('"'), o["LastModified"]))
+        rows += [row(o) for o in page.get("Contents", [])]
     return rows
 
 
-def main() -> int:
-    s3 = client()
-    prefixes = top_prefixes(s3)
+def list_all(s3) -> list[tuple]:
+    prefixes, rows = top_level(s3)
     if not prefixes:
         sys.exit("the bucket listing returned no prefixes")
-    rows: list[tuple] = []
     with cf.ThreadPoolExecutor(WORKERS) as ex:
         for part in ex.map(lambda p: list_prefix(s3, p), prefixes):
             rows += part
     rows.sort()
+    return rows
+
+
+def main() -> int:
+    rows = list_all(client())
     table = pa.table({
         "key": pa.array([r[0] for r in rows], pa.string()),
         "size": pa.array([r[1] for r in rows], pa.int64()),
@@ -62,7 +70,7 @@ def main() -> int:
     })
     LISTING.parent.mkdir(parents=True, exist_ok=True)
     pq.write_table(table, LISTING, compression="zstd")
-    print(f"listed {len(rows):,} objects under {len(prefixes)} prefixes -> {LISTING}")
+    print(f"listed {len(rows):,} objects -> {LISTING}")
     return 0
 
 

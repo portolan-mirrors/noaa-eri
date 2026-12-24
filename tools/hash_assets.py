@@ -13,7 +13,10 @@ picks the shard) and stops after --budget-gb, so a scheduled job can hash a
 large new event over several runs. Items of tiles not hashed yet carry
 file:size and no file:checksum until a later run fills it in.
 
-Run: .venv/bin/python tools/hash_assets.py [--workers 16] [--shard 0/1] [--budget-gb N]
+Exit status: 0 all hashed, 1 some reads failed, 3 stopped at the budget or
+the time limit with tiles left (a partial run; rerun to continue).
+
+Run: .venv/bin/python tools/hash_assets.py [--workers 16] [--shard 0/1] [--budget-gb N] [--max-minutes M]
 """
 from __future__ import annotations
 
@@ -70,14 +73,22 @@ def in_shard(key: str, shard: int, of: int) -> bool:
 
 
 def pending(shard: int, of: int) -> list[tuple[str, int, str]]:
+    """Tiles of the shard with no sha256 for their current ETag.
+
+    Tiles never attempted come first and tiles whose last attempt failed
+    last, so a tile that keeps failing cannot use up every budgeted run.
+    """
     con = duckdb.connect()
     rows = con.sql(f"select key, size, etag from '{LISTING}' order by key").fetchall()
-    done = set()
+    done, tried = set(), set()
     if any(CHECKSUM_DIR.glob("*.parquet")):
-        done = set(con.sql(f"select key, etag from '{CHECKSUM_DIR}/*.parquet' "
-                           "where sha256 is not null").fetchall())
+        state = con.sql(f"select key, etag, sha256 from read_parquet('{CHECKSUM_DIR}/*.parquet', "
+                        "union_by_name = true)").fetchall()
+        done = {(k, e) for k, e, h in state if h}
+        tried = {(k, e) for k, e, h in state if not h}
     con.close()
-    return [r for r in rows if tile_parts(r[0]) and (r[0], r[2]) not in done and in_shard(r[0], shard, of)]
+    todo = [r for r in rows if tile_parts(r[0]) and (r[0], r[2]) not in done and in_shard(r[0], shard, of)]
+    return sorted(todo, key=lambda r: (r[0], r[2]) in tried)
 
 
 def flush(rows: list[tuple]) -> None:
@@ -99,6 +110,7 @@ def main() -> int:
     args = ap.parse_args()
     shard, of = (int(x) for x in args.shard.split("/"))
     todo = pending(shard, of)
+    eligible = len(todo)
     if args.budget_gb:
         kept, total = [], 0
         for t in todo:
@@ -109,26 +121,39 @@ def main() -> int:
         todo = kept
     total = sum(t[1] for t in todo)
     print(f"{len(todo):,} tiles, {total / 1e12:.2f} TB to hash (shard {shard}/{of})", flush=True)
-    rows, done_bytes, failed, t0 = [], 0, 0, time.time()
+    rows, done, done_bytes, failed, t0 = [], 0, 0, 0, time.time()
     deadline = t0 + args.max_minutes * 60 if args.max_minutes else None
-    with mp.get_context("spawn").Pool(args.workers) as pool:
-        for i, r in enumerate(pool.imap_unordered(digest, todo, chunksize=2), 1):
-            rows.append(r)
-            done_bytes += r[2]
-            failed += r[3] is None
-            if deadline and time.time() > deadline:
-                print("time budget reached; stopping", flush=True)
-                pool.terminate()
-                break
-            if len(rows) >= 1000:
-                flush(rows)
-                rows = []
-                rate = done_bytes / (time.time() - t0)
-                print(f"{i:,}/{len(todo):,} {done_bytes / 1e12:.2f} TB, {rate / 1e9:.2f} GB/s, "
-                      f"{failed} failed", flush=True)
+    timed_out = False
+    pool = mp.get_context("spawn").Pool(args.workers)
+    results = pool.imap_unordered(digest, todo, chunksize=2)
+    while done < len(todo):
+        timeout = max(0.1, deadline - time.time()) if deadline else None
+        try:
+            r = results.next(timeout=timeout)
+        except mp.TimeoutError:
+            timed_out = True
+            break
+        rows.append(r)
+        done += 1
+        done_bytes += r[2]
+        failed += r[3] is None
+        if len(rows) >= 1000:
+            flush(rows)
+            rows = []
+            rate = done_bytes / (time.time() - t0)
+            print(f"{done:,}/{len(todo):,} {done_bytes / 1e12:.2f} TB, {rate / 1e9:.2f} GB/s, "
+                  f"{failed} failed", flush=True)
+        if deadline and time.time() >= deadline and done < len(todo):
+            timed_out = True
+            break
     flush(rows)
-    print(f"done: {len(todo):,} hashed, {failed} failed")
-    return 1 if failed else 0
+    # terminate() stops downloads in flight at once; their rows are lost and
+    # the next run hashes those tiles again.
+    pool.terminate()
+    remaining = eligible - done
+    print(f"{'stopped at the time budget' if timed_out else 'done'}: {done:,} hashed, "
+          f"{failed} failed, {remaining:,} not reached")
+    return 3 if remaining else (1 if failed else 0)
 
 
 if __name__ == "__main__":

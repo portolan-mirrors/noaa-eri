@@ -13,6 +13,9 @@ tiles, so a sync costs one header read per new tile.
 The work splits across machines with --shard I/N (a stable hash of the key
 picks the shard), and --max-minutes stops a run cleanly before a CI time limit.
 
+Exit status: 0 all probed, 1 some probes failed, 3 stopped at the time limit
+with tiles left (a partial run; rerun to continue).
+
 Run: .venv/bin/python tools/probe.py [--workers 32] [--limit N] [--shard I/N] [--max-minutes M]
 """
 from __future__ import annotations
@@ -20,6 +23,7 @@ from __future__ import annotations
 import argparse
 import concurrent.futures as cf
 import os
+import sys
 import time
 import zlib
 
@@ -86,12 +90,33 @@ def probe(key: str, etag: str) -> dict:
                     west=w, south=s, east=e, north=n,
                 )
             ok, errors, _warnings = cog_validate(url, quiet=True)
+            # Pin the result to the listed version: if NOAA replaced the
+            # tile since the listing, these reads may describe the new file,
+            # so record a failure and let a fresh listing probe it again.
+            current = current_etag(url)
+            if current != etag:
+                return dict({k: None for k in FIELDS}, key=key, etag=etag,
+                            error=f"etag changed: listed {etag}, now {current}")
             row.update(cog=bool(ok), cog_errors="; ".join(errors)[:500] or None, error=None)
             return row
         except Exception as exc:  # noqa: BLE001 - recorded and retried
             row["error"] = repr(exc)[:500]
             time.sleep(3 * (attempt + 1))
     return row
+
+
+_HTTP = None
+
+
+def current_etag(url: str) -> str | None:
+    global _HTTP
+    import urllib3
+
+    if _HTTP is None:
+        _HTTP = urllib3.PoolManager(maxsize=64, retries=urllib3.Retry(total=6, backoff_factor=1),
+                                    timeout=urllib3.Timeout(connect=20, read=60))
+    r = _HTTP.request("HEAD", url)
+    return (r.headers.get("ETag") or "").strip('"') or None
 
 
 def in_shard(key: str, shard: int, of: int) -> bool:
@@ -128,26 +153,35 @@ def main() -> int:
     todo = pending(args.limit, shard, of)
     deadline = time.time() + args.max_minutes * 60 if args.max_minutes else None
     print(f"{len(todo):,} tiles to probe", flush=True)
-    rows, failed, t0 = [], 0, time.time()
-    with cf.ThreadPoolExecutor(args.workers) as ex:
-        futures = [ex.submit(probe, *t) for t in todo]
-        for i, fut in enumerate(cf.as_completed(futures), 1):
+    rows, done, failed, t0 = [], 0, 0, time.time()
+    ex = cf.ThreadPoolExecutor(args.workers)
+    futures = {ex.submit(probe, *t) for t in todo}
+    timed_out = False
+    while futures:
+        timeout = max(0.0, deadline - time.time()) if deadline else None
+        finished, futures = cf.wait(futures, timeout=timeout, return_when=cf.FIRST_COMPLETED)
+        for fut in finished:
             row = fut.result()
-            if deadline and time.time() > deadline:
-                print("time budget reached; stopping", flush=True)
-                for f in futures:
-                    f.cancel()
-                rows.append(row)
-                break
             rows.append(row)
+            done += 1
             failed += row["error"] is not None
-            if len(rows) >= 5000:
-                flush(rows)
-                rows = []
-                print(f"{i:,}/{len(todo):,} probed, {failed} failed, {i / (time.time() - t0):.0f}/s", flush=True)
+        if len(rows) >= 5000:
+            flush(rows)
+            rows = []
+            print(f"{done:,}/{len(todo):,} probed, {failed} failed, {done / (time.time() - t0):.0f}/s", flush=True)
+        if deadline and time.time() >= deadline and futures:
+            timed_out = True
+            break
     flush(rows)
-    print(f"done: {len(todo):,} probed, {failed} failed")
-    return 1 if failed else 0
+    remaining = len(todo) - done
+    print(f"{'stopped at the time budget' if timed_out else 'done'}: {done:,} probed, "
+          f"{failed} failed, {remaining:,} not reached")
+    # Leave without waiting for reads still in flight: their rows are lost,
+    # and the next run probes them again.
+    ex.shutdown(wait=False, cancel_futures=True)
+    code = 3 if remaining else (1 if failed else 0)
+    sys.stdout.flush()
+    os._exit(code)
 
 
 if __name__ == "__main__":
