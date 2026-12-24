@@ -41,4 +41,9 @@ for path in sorted(base.rglob("*.json")):
 if not paths:
     raise SystemExit(f"no STAC objects found in {config['publish_dir']}/")
 
-raise SystemExit(subprocess.run([validator, *paths]).returncode)
+# In batches: the item paths of a large catalog overflow one command line.
+BATCH = 2000
+failed = 0
+for i in range(0, len(paths), BATCH):
+    failed |= subprocess.run([validator, *paths[i:i + BATCH]]).returncode
+raise SystemExit(1 if failed else 0)

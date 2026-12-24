@@ -230,6 +230,7 @@ def main() -> int:
             ub = row["bbox"]
             if not ub or row["transform"] is None:
                 report["ungeoreferenced"] += 1
+                incomplete.add(event)
                 continue
             row.update(west=ub["xmin"], south=ub["ymin"], east=ub["xmax"], north=ub["ymax"])
             if row["transform"][:5] == [1.0, 0.0, 0.0, 0.0, 1.0]:
@@ -246,6 +247,7 @@ def main() -> int:
         item = make_item(event, flight, stem, row, stems[(event, item_id(stem))] > 1)
         if item["properties"]["datetime"] is None:
             report["undated"] += 1
+            incomplete.add(event)
             continue
         if item["id"] in seen[event]:
             sys.exit(f"duplicate item id {item['id']} in {event}")
