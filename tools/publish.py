@@ -40,6 +40,8 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import os
+import json
 import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -204,6 +206,26 @@ def is_unchanged(upload: Upload, index: dict[str, tuple[int, str]]) -> bool:
     if "-" in etag:
         return True
     return etag == md5(upload.local)
+
+
+def describe_credentials(config: dict[str, str]) -> str:
+    """What aws_session will use, for the log: keys in the environment win
+    over a configured profile."""
+    if os.environ.get("AWS_ACCESS_KEY_ID"):
+        return "(keys from the environment)"
+    return config.get("profile") or "(default session)"
+
+
+TEMPLATE_ROOT_ID = "example-catalog"
+
+
+def unedited_root(config: dict[str, str], root: Path = ROOT) -> bool:
+    """True while publish_dir still holds the template's example root."""
+    path = root / config["publish_dir"] / "catalog.json"
+    try:
+        return json.loads(path.read_text()).get("id") == TEMPLATE_ROOT_ID
+    except (OSError, ValueError):
+        return False
 
 
 def aws_session(config: dict[str, str]):
@@ -457,6 +479,11 @@ def main() -> int:
         print("\nEdit write_prefix and public_base in catalog.publish.yaml.")
         return 1
 
+    if unedited_root(config):
+        print(f"{config['publish_dir']}/catalog.json is still the template's {TEMPLATE_ROOT_ID}; "
+              "publishing it would replace the real root", file=sys.stderr)
+        return 1
+
     bucket, prefix = split_s3_uri(config["write_prefix"])
     uploads = collect_uploads(config)
     if not uploads:
@@ -469,7 +496,7 @@ def main() -> int:
 
     print(f"publish_dir: {config['publish_dir']}/")
     print(f"target:      s3://{bucket}/{prefix}")
-    print(f"aws profile: {config.get('profile') or '(default session)'}")
+    print(f"aws profile: {describe_credentials(config)}")
     print(f"{len(uploads)} file(s) published, {len(changed)} to upload")
     print("this never deletes; removing a file here does not unpublish it")
 

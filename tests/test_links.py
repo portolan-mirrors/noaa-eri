@@ -67,6 +67,7 @@ def stac_documents() -> list[Path]:
     return out
 
 
+STRUCTURAL = {"root", "parent", "child", "item", "collection", "self"}
 documents = stac_documents()
 checked = 0
 
@@ -78,8 +79,9 @@ for path in documents:
         href = link.get("href", "")
         if not href or is_remote(href):
             continue
-        if is_unpublished_data(href):
-            # e.g. rel:pmtiles naming the collection's tile archive
+        if is_unpublished_data(href) and link.get("rel") not in STRUCTURAL:
+            # e.g. rel:pmtiles naming the collection's tile archive. A
+            # structural link (child, item, ...) always has to resolve.
             skipped += 1
             continue
         checked += 1
