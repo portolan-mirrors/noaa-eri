@@ -1,0 +1,209 @@
+#!/usr/bin/env python3
+"""Build one small overview COG per event from the tiles' own overviews.
+
+Each NOAA tile is a GeoTIFF with internal overview levels (five of them on
+the tiles probed at the first build). For an event, this script picks a WGS 84
+grid of at most MAX_PX pixels on the long side over the event's extent,
+reads each tile at about that resolution (GDAL serves the read from the
+nearest internal overview, so only a few kilobytes of each tile move),
+reprojects it onto the grid and pastes it, oldest flight first so the latest
+imagery is on top. Pixels a tile marks as transparent, and pure black collar
+pixels of tiles with no mask, stay transparent.
+
+Output: work/overviews/<event-id>.tif, an RGBA COG (DEFLATE), and
+work/overviews/<event-id>.json with its grid and the tiles signature it was
+built from, so an unchanged event is not rebuilt.
+
+Run: .venv/bin/python tools/overview.py [--events id,id] [--workers 16] [--force] [--skip-published]
+"""
+from __future__ import annotations
+
+import argparse
+import concurrent.futures as cf
+import hashlib
+import json
+import math
+import os
+import sys
+import multiprocessing as mp
+import time
+
+os.environ.setdefault("GDAL_DISABLE_READDIR_ON_OPEN", "EMPTY_DIR")
+os.environ.setdefault("GDAL_HTTP_MAX_RETRY", "6")
+os.environ.setdefault("GDAL_HTTP_RETRY_DELAY", "2")
+os.environ.setdefault("GDAL_HTTP_TIMEOUT", "60")
+os.environ.setdefault("GDAL_HTTP_CONNECTTIMEOUT", "20")
+os.environ.setdefault("AWS_NO_SIGN_REQUEST", "YES")
+os.environ.pop("AWS_PROFILE", None)
+
+import duckdb  # noqa: E402
+import numpy as np  # noqa: E402
+import rasterio  # noqa: E402
+from rasterio.enums import Resampling  # noqa: E402
+from rasterio.transform import from_origin  # noqa: E402
+from rasterio.warp import reproject  # noqa: E402
+
+from eri_common import CATALOG, id_year, ITEMS_DIR, OVERVIEW_DIR  # noqa: E402
+
+MAX_PX = 2048
+
+
+def tiles_signature(rows: list[tuple]) -> str:
+    """A digest of the (href, file:size) pairs the overview is built from:
+    a tile added, removed or replaced by one of another size changes it."""
+    h = hashlib.sha256()
+    for r in sorted(rows):
+        h.update(f"{r[0]}\0{r[1]}\0".encode())
+    return h.hexdigest()
+
+
+def published_signature(event: str) -> str | None:
+    """The tiles signature recorded on the tracked collection's overview."""
+    path = CATALOG / id_year(event) / event / "collection.json"
+    if not path.exists():
+        return None
+    asset = json.loads(path.read_text()).get("assets", {}).get("overview") or {}
+    return asset.get("eri:tiles_signature")
+
+
+def load_tiles(event: str) -> list[tuple]:
+    path = ITEMS_DIR / f"{event}.parquet"
+    cols = {r[0] for r in duckdb.sql(f"describe select * from '{path}'").fetchall()}
+    code = '"proj:code"' if "proj:code" in cols else "null"
+    inferred = '"eri:crs_inferred"' if "eri:crs_inferred" in cols else "null"
+    if "proj:transform" not in cols:
+        return []  # every tile is an oblique photo with no geotransform
+    return duckdb.sql(f"""
+        select assets.image.href, coalesce({code}, {inferred}) crs,
+               "proj:transform", "proj:shape", bbox.xmin, bbox.ymin, bbox.xmax, bbox.ymax,
+               datetime, "eri:bands", assets.image."file:size"
+        from '{path}' where "eri:georeferencing" <> 'none' order by datetime, id""").fetchall()
+
+
+def render_tile(grid, tile) -> tuple[int, int, np.ndarray] | str | None:
+    """Read one tile at about the grid's resolution and reproject it onto its
+    window of the grid. Runs in a worker process: GDAL reads from threads of
+    one process serialize, and scale only across processes. Returns (row0,
+    col0, rgba), an error string, or None for a tile outside the grid."""
+    url, crs, tr, shape, w, s, e, n, _dt, _bands, _size = tile
+    res, x0, y0, width, height = grid
+    col0 = max(0, int(math.floor((w - x0) / res)) - 1)
+    col1 = min(width, int(math.ceil((e - x0) / res)) + 1)
+    row0 = max(0, int(math.floor((y0 - n) / res)) - 1)
+    row1 = min(height, int(math.ceil((y0 - s) / res)) + 1)
+    if col1 <= col0 or row1 <= row0:
+        return None
+    dst_w, dst_h = col1 - col0, row1 - row0
+    # Read at about twice the grid resolution; GDAL picks the overview.
+    out_w = max(2, min(shape[1], 2 * dst_w))
+    out_h = max(2, min(shape[0], 2 * dst_h))
+    for attempt in range(4):
+        try:
+            with rasterio.open(url) as ds:
+                rgb = ds.read([1, 2, 3], out_shape=(3, out_h, out_w), resampling=Resampling.average)
+                mask = ds.read_masks(1, out_shape=(out_h, out_w), resampling=Resampling.nearest)
+            break
+        except Exception as exc:  # noqa: BLE001 - retried
+            err = repr(exc)
+            time.sleep(3 * (attempt + 1))
+    else:
+        return f"{url}: {err}"
+    alpha = np.where((mask > 0) & (rgb.max(axis=0) > 0), 255, 0).astype("uint8")
+    src = np.concatenate([rgb, alpha[None]], axis=0)
+    a, b, c, d, ee, f = tr
+    src_transform = rasterio.Affine(a * shape[1] / out_w, b, c, d, ee * shape[0] / out_h, f)
+    dst = np.zeros((4, dst_h, dst_w), dtype="uint8")
+    dst_transform = from_origin(x0 + col0 * res, y0 - row0 * res, res, res)
+    reproject(src, dst, src_transform=src_transform, src_crs=crs, dst_transform=dst_transform,
+              dst_crs="EPSG:4326", resampling=Resampling.nearest)
+    return row0, col0, dst
+
+
+def paste(canvas, result) -> None:
+    row0, col0, dst = result
+    valid = dst[3] > 0
+    window = canvas[:, row0:row0 + dst.shape[1], col0:col0 + dst.shape[2]]
+    window[:, valid] = dst[:, valid]
+
+
+def build(event: str, pool, force: bool, skip_published: bool = False) -> dict | None:
+    tiles = load_tiles(event)
+    if not tiles:
+        return None  # only oblique photos: nothing to mosaic
+    sig = tiles_signature([(t[0], t[10]) for t in tiles])
+    if skip_published and not force and published_signature(event) == sig:
+        return {"unchanged": True}
+    meta_path = OVERVIEW_DIR / f"{event}.json"
+    out = OVERVIEW_DIR / f"{event}.tif"
+    if not force and out.exists() and meta_path.exists():
+        meta = json.loads(meta_path.read_text())
+        if meta.get("tiles_signature") == sig:
+            return meta
+    w = min(t[4] for t in tiles)
+    s = min(t[5] for t in tiles)
+    e = max(t[6] for t in tiles)
+    n = max(t[7] for t in tiles)
+    res = max(e - w, n - s) / MAX_PX
+    width = max(1, int(math.ceil((e - w) / res)))
+    height = max(1, int(math.ceil((n - s) / res)))
+    canvas = np.zeros((4, height, width), dtype="uint8")
+    grid = (res, w, n, width, height)
+    t0 = time.time()
+    # Paste in date order (map keeps the input order), so a later flight
+    # always lands on top of an earlier one.
+    errors: list[str] = []
+    by_date: dict = {}
+    for t in tiles:
+        by_date.setdefault(t[8], []).append(t)
+    for day in sorted(by_date):
+        for r in pool.map(render_tile, [grid] * len(by_date[day]), by_date[day], chunksize=4):
+            if isinstance(r, str):
+                errors.append(r)
+            elif r is not None:
+                paste(canvas, r)
+    if len(errors) > len(tiles) * 0.01:
+        sys.exit(f"{event}: {len(errors)} tile reads failed, first: {errors[0]}")
+    OVERVIEW_DIR.mkdir(parents=True, exist_ok=True)
+    tmp = out.with_suffix(".tmp.tif")
+    profile = dict(driver="COG", width=width, height=height, count=4, dtype="uint8", crs="EPSG:4326",
+                   transform=from_origin(w, n, res, res), compress="DEFLATE", predictor=2,
+                   blocksize=512, overview_resampling="average")
+    with rasterio.open(tmp, "w", **profile) as dst:
+        dst.write(canvas)
+        dst.colorinterp = [rasterio.enums.ColorInterp.red, rasterio.enums.ColorInterp.green,
+                           rasterio.enums.ColorInterp.blue, rasterio.enums.ColorInterp.alpha]
+    tmp.replace(out)
+    dates = sorted(str(d) for d in by_date)
+    meta = {"event": event, "tiles": len(tiles), "failed_reads": len(errors), "tiles_signature": sig,
+            "width": width, "height": height, "resolution_deg": res, "bbox": [w, s, e, n],
+            "start": dates[0], "end": dates[-1], "seconds": round(time.time() - t0)}
+    meta_path.write_text(json.dumps(meta, indent=1) + "\n")
+    return meta
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--events", help="comma-separated event ids (default: every work/items file)")
+    ap.add_argument("--workers", type=int, default=16)
+    ap.add_argument("--force", action="store_true")
+    ap.add_argument("--skip-published", action="store_true",
+                    help="skip an event whose tracked collection.json records the same tiles signature "
+                         "(the sync: its runner has no work/overviews from earlier runs)")
+    args = ap.parse_args()
+    events = args.events.split(",") if args.events else sorted(p.stem for p in ITEMS_DIR.glob("*.parquet"))
+    pool = cf.ProcessPoolExecutor(args.workers, mp_context=mp.get_context("spawn"))
+    for ev in events:
+        meta = build(ev, pool, args.force, args.skip_published)
+        if meta is None:
+            print(f"{ev}: no map-projected tiles, no overview", flush=True)
+            continue
+        if meta.get("unchanged"):
+            print(f"{ev}: tiles unchanged since the published overview", flush=True)
+            continue
+        print(f"{ev}: {meta['tiles']} tiles -> {meta['width']}x{meta['height']} "
+              f"({meta['failed_reads']} failed reads, {meta.get('seconds', 0)}s)", flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

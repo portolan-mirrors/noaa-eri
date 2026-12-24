@@ -1,0 +1,237 @@
+#!/usr/bin/env python3
+"""Render catalog/<year>/<event>/thumbnail.png from the event's overview.
+
+The image is the overview mosaic (work/overviews/<event>.tif) drawn over the
+Esri World Light Gray canvas, framed 3:2 in Web Mercator the way the
+portolan-thumbnails skill's frame.py frames a bbox: a 5% margin on each axis,
+then the short axis widened to 3:2, but by at most 2.5 times the data's own
+span. The skill renders vector styles with chiitiler; this collection's data
+is a raster, so the same framing is drawn here with rasterio instead.
+
+An event with no overview, because every tile is an oblique photo with no
+geotransform, gets its tiles' footprint boxes (NOAA's index) drawn instead.
+
+Gate 1 of the skill, automated: the imagery must cover at least MIN_COVER of
+the frame, or the image is not written and the script exits 1. Gate 2,
+looking at the image, stays a person's or an agent's job.
+
+Run it before tools/assemble.py, which records the image's file:size and
+file:checksum on the collection.
+
+Run: .venv/bin/python tools/thumbnail.py [--events id,id] [--force]
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import os
+import sys
+import time
+import urllib.request
+from pathlib import Path
+
+os.environ.setdefault("GDAL_DISABLE_READDIR_ON_OPEN", "EMPTY_DIR")
+
+import numpy as np  # noqa: E402
+import rasterio  # noqa: E402
+from rasterio.enums import Resampling  # noqa: E402
+from rasterio.io import MemoryFile  # noqa: E402
+from rasterio.transform import from_bounds  # noqa: E402
+from rasterio.warp import reproject  # noqa: E402
+
+import overview  # noqa: E402
+from eri_common import CATALOG, ITEMS_DIR, OVERVIEW_DIR, WORK, id_year  # noqa: E402
+
+BASEMAP = ("https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/"
+           "World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}")
+TILE_CACHE = WORK / "basemap"
+WIDTH, HEIGHT = 600, 400
+TARGET, MARGIN, MAX_CONTEXT = 1.5, 0.05, 2.5
+MIN_COVER = 0.03
+FOOTPRINT_RGB = (217, 95, 2)
+R = 6378137.0
+HALF = math.pi * R
+
+
+def mx(lon: float) -> float:
+    return math.radians(lon) * R
+
+
+def my(lat: float) -> float:
+    lat = max(min(lat, 85.05112878), -85.05112878)
+    return R * math.log(math.tan(math.pi / 4 + math.radians(lat) / 2))
+
+
+def frame(bbox: list[float]) -> tuple[float, float, float, float]:
+    """The skill's full-extent framing, in Web Mercator metres."""
+    w, s, e, n = bbox
+    x0, x1, y0, y1 = mx(w), mx(e), my(s), my(n)
+    dx, dy = (x1 - x0) * MARGIN, (y1 - y0) * MARGIN
+    x0, x1, y0, y1 = x0 - dx, x1 + dx, y0 - dy, y1 + dy
+    data_w, data_h = x1 - x0, y1 - y0
+    if data_w / data_h < TARGET:
+        pad = (min(data_h * TARGET, data_w * MAX_CONTEXT) - data_w) / 2
+        x0, x1 = x0 - pad, x1 + pad
+    elif data_w / data_h > TARGET:
+        pad = (min(data_w / TARGET, data_h * MAX_CONTEXT) - data_h) / 2
+        y0, y1 = y0 - pad, y1 + pad
+    # Whatever the cap left, draw the frame at exactly 3:2 by padding the
+    # short axis: the image is always WIDTH x HEIGHT.
+    fw, fh = x1 - x0, y1 - y0
+    if fw / fh < TARGET:
+        pad = (fh * TARGET - fw) / 2
+        x0, x1 = x0 - pad, x1 + pad
+    else:
+        pad = (fw / TARGET - fh) / 2
+        y0, y1 = y0 - pad, y1 + pad
+    return x0, y0, x1, y1
+
+
+def fetch_tile(z: int, x: int, y: int) -> np.ndarray:
+    path = TILE_CACHE / f"{z}-{x}-{y}.img"
+    if not path.exists():
+        req = urllib.request.Request(BASEMAP.format(z=z, x=x, y=y),
+                                     headers={"User-Agent": "portolan-mirrors-thumbnail/1.0"})
+        for attempt in range(4):
+            try:
+                with urllib.request.urlopen(req, timeout=60) as resp:
+                    data = resp.read()
+                break
+            except OSError:
+                if attempt == 3:
+                    raise
+                time.sleep(2 * (attempt + 1))
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+    with MemoryFile(path.read_bytes()) as mem, mem.open() as ds:
+        return ds.read(indexes=[1, 2, 3]) if ds.count >= 3 else np.repeat(ds.read(1)[None], 3, axis=0)
+
+
+def basemap(bounds: tuple[float, float, float, float]) -> np.ndarray:
+    x0, y0, x1, y1 = bounds
+    # The zoom whose tiles are at least as fine as the output pixels.
+    z = max(0, min(17, math.ceil(math.log2(2 * HALF * WIDTH / (256 * (x1 - x0))))))
+    size = 2 * HALF / 2 ** z
+    tx0, tx1 = int((x0 + HALF) // size), int((x1 + HALF) // size)
+    ty0, ty1 = int((HALF - y1) // size), int((HALF - y0) // size)
+    n = 2 ** z
+    mosaic = np.zeros((3, (ty1 - ty0 + 1) * 256, (tx1 - tx0 + 1) * 256), dtype="uint8")
+    for ty in range(ty0, ty1 + 1):
+        for tx in range(tx0, tx1 + 1):
+            if 0 <= ty < n:
+                tile = fetch_tile(z, tx % n, ty)
+                mosaic[:, (ty - ty0) * 256:(ty - ty0 + 1) * 256, (tx - tx0) * 256:(tx - tx0 + 1) * 256] = tile
+    src_transform = from_bounds(tx0 * size - HALF, HALF - (ty1 + 1) * size, (tx1 + 1) * size - HALF,
+                                HALF - ty0 * size, mosaic.shape[2], mosaic.shape[1])
+    out = np.zeros((3, HEIGHT, WIDTH), dtype="uint8")
+    reproject(mosaic, out, src_transform=src_transform, src_crs="EPSG:3857",
+              dst_transform=from_bounds(*bounds, WIDTH, HEIGHT), dst_crs="EPSG:3857",
+              resampling=Resampling.bilinear)
+    return out
+
+
+def footprints(event: str) -> tuple[list, str]:
+    """The footprint boxes of an event's tiles and a signature of them."""
+    import hashlib
+
+    import duckdb
+
+    rows = duckdb.sql(f"""select bbox.xmin, bbox.ymin, bbox.xmax, bbox.ymax, assets.image.href
+        from '{ITEMS_DIR / f"{event}.parquet"}' order by 5""").fetchall()
+    sig = hashlib.sha256("\0".join(f"{r[4]} {r[0]:.6f} {r[1]:.6f}" for r in rows).encode()).hexdigest()
+    return [r[:4] for r in rows], sig
+
+
+def write_png(target: Path, out: np.ndarray) -> None:
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp = target.with_suffix(".png.part")
+    with rasterio.open(tmp, "w", driver="PNG", width=WIDTH, height=HEIGHT, count=3, dtype="uint8") as dst:
+        dst.write(out)
+    tmp.replace(target)
+    aux = tmp.with_name(tmp.name + ".aux.xml")
+    if aux.exists():
+        aux.unlink()
+
+
+def render_footprints(event: str, target: Path, stamp: Path, force: bool) -> str:
+    """For an event with no overview (only oblique photos with no geotransform):
+    the tiles' footprint boxes, from NOAA's index, over the basemap."""
+    from rasterio.features import rasterize
+    from shapely.geometry import box
+
+    boxes, sig = footprints(event)
+    published = CATALOG / id_year(event) / event / "collection.json"
+    recorded = (json.loads(stamp.read_text()).get("footprints_signature") if stamp.exists() else None) or (
+        json.loads(published.read_text()).get("assets", {}).get("thumbnail", {}).get("eri:footprints_signature")
+        if published.exists() else None)
+    if not force and target.exists() and recorded == sig:
+        return "unchanged"
+    bbox = [min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes), max(b[3] for b in boxes)]
+    bounds = frame(bbox)
+    transform = from_bounds(*bounds, WIDTH, HEIGHT)
+    shapes = [box(mx(w), my(s), mx(e), my(n)) for w, s, e, n in boxes]
+    fill = rasterize(shapes, out_shape=(HEIGHT, WIDTH), transform=transform, fill=0, default_value=1,
+                     dtype="uint8").astype(bool)
+    edge = rasterize([g.boundary for g in shapes], out_shape=(HEIGHT, WIDTH), transform=transform, fill=0,
+                     default_value=1, dtype="uint8", all_touched=True).astype(bool)
+    cover = float(fill.mean())
+    if cover < MIN_COVER:
+        return f"FAILED gate 1: footprints cover {cover:.1%} of the frame (< {MIN_COVER:.0%})"
+    out = basemap(bounds).astype("float32")
+    color = np.array(FOOTPRINT_RGB, dtype="float32")[:, None]
+    out[:, fill] = out[:, fill] * 0.45 + color * 0.55
+    out[:, edge] = color
+    write_png(target, out.round().astype("uint8"))
+    stamp.write_text(json.dumps({"footprints_signature": sig, "cover": round(cover, 4)}) + "\n")
+    return f"written from footprints, which cover {cover:.0%} of the frame"
+
+
+def render(event: str, force: bool) -> str:
+    tif = OVERVIEW_DIR / f"{event}.tif"
+    meta_path = OVERVIEW_DIR / f"{event}.json"
+    target = CATALOG / id_year(event) / event / "thumbnail.png"
+    stamp = OVERVIEW_DIR / f"{event}.thumbnail.json"
+    if not tif.exists() or not meta_path.exists():
+        if (ITEMS_DIR / f"{event}.parquet").exists() and overview.load_tiles(event) == []:
+            OVERVIEW_DIR.mkdir(parents=True, exist_ok=True)
+            return render_footprints(event, target, stamp, force)
+        return "no overview"
+    meta = json.loads(meta_path.read_text())
+    if not force and target.exists() and stamp.exists() and \
+            json.loads(stamp.read_text()).get("tiles_signature") == meta["tiles_signature"]:
+        return "unchanged"
+    bounds = frame(meta["bbox"])
+    dst_transform = from_bounds(*bounds, WIDTH, HEIGHT)
+    rgba = np.zeros((4, HEIGHT, WIDTH), dtype="uint8")
+    with rasterio.open(tif) as ds:
+        reproject(rasterio.band(ds, [1, 2, 3, 4]), rgba, dst_transform=dst_transform, dst_crs="EPSG:3857",
+                  resampling=Resampling.bilinear)
+    alpha = rgba[3:4].astype("float32") / 255
+    cover = float((rgba[3] > 0).mean())
+    if cover < MIN_COVER:
+        return f"FAILED gate 1: imagery covers {cover:.1%} of the frame (< {MIN_COVER:.0%})"
+    base = basemap(bounds).astype("float32")
+    out = (rgba[:3].astype("float32") * alpha + base * (1 - alpha)).round().astype("uint8")
+    write_png(target, out)
+    stamp.write_text(json.dumps({"tiles_signature": meta["tiles_signature"], "cover": round(cover, 4)}) + "\n")
+    return f"written, imagery covers {cover:.0%} of the frame"
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--events", help="comma-separated event ids (default: every overview)")
+    ap.add_argument("--force", action="store_true")
+    args = ap.parse_args()
+    events = args.events.split(",") if args.events else sorted(
+        {p.stem for p in OVERVIEW_DIR.glob("*.tif")} | {p.stem for p in ITEMS_DIR.glob("*.parquet")})
+    failed = 0
+    for ev in events:
+        result = render(ev, args.force)
+        failed += result.startswith("FAILED")
+        print(f"{ev}: {result}", flush=True)
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

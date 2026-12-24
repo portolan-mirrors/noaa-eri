@@ -54,11 +54,20 @@ def tile_parts(key: str) -> tuple[str, str, str] | None:
 
 
 def event_id(prefix: str) -> str:
-    """The collection id for an upstream event prefix.
+    """The collection id for an upstream event prefix: the name, then the year.
 
-    2024_Hurricane_Helene -> 2024-hurricane-helene. Lowercase, hyphens.
+    2024_Hurricane_Helene -> hurricane-helene-2024. Lowercase and hyphens,
+    and the year last because a collection id must start with a letter
+    (rashid PTL-COL-003).
     """
-    return re.sub(r"[^a-z0-9]+", "-", prefix.lower()).strip("-")
+    year = event_year(prefix)
+    name = re.sub(r"[^a-z0-9]+", "-", prefix[len(year):].lower()).strip("-")
+    return f"{name}-{year}"
+
+
+def id_year(eid: str) -> str:
+    """The year of a collection id: hurricane-helene-2024 -> 2024."""
+    return eid[-4:]
 
 
 def event_year(prefix: str) -> str:
