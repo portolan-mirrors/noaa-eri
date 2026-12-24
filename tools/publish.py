@@ -219,13 +219,22 @@ def describe_credentials(config: dict[str, str]) -> str:
 TEMPLATE_ROOT_ID = "example-catalog"
 
 
-def unedited_root(config: dict[str, str], root: Path = ROOT) -> bool:
-    """True while publish_dir still holds the template's example root."""
+def root_problem(config: dict[str, str], root: Path = ROOT) -> str | None:
+    """Why publish_dir's catalog.json must not be published, or None.
+
+    Unreadable, not a JSON object, or still the template's example root:
+    each would replace the live root with something that is not this
+    catalog. A UTF-8 byte order mark is decoded, not treated as an error."""
     path = root / config["publish_dir"] / "catalog.json"
     try:
-        return json.loads(path.read_text()).get("id") == TEMPLATE_ROOT_ID
-    except (OSError, ValueError):
-        return False
+        doc = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError) as exc:
+        return f"{path.relative_to(root)} cannot be read as JSON ({exc})"
+    if not isinstance(doc, dict):
+        return f"{path.relative_to(root)} is not a JSON object"
+    if doc.get("id") == TEMPLATE_ROOT_ID:
+        return f"{path.relative_to(root)} is still the template's {TEMPLATE_ROOT_ID}"
+    return None
 
 
 def aws_session(config: dict[str, str]):
@@ -479,9 +488,9 @@ def main() -> int:
         print("\nEdit write_prefix and public_base in catalog.publish.yaml.")
         return 1
 
-    if unedited_root(config):
-        print(f"{config['publish_dir']}/catalog.json is still the template's {TEMPLATE_ROOT_ID}; "
-              "publishing it would replace the real root", file=sys.stderr)
+    problem = root_problem(config)
+    if problem:
+        print(f"refusing to publish: {problem}; it would replace the live root", file=sys.stderr)
         return 1
 
     bucket, prefix = split_s3_uri(config["write_prefix"])

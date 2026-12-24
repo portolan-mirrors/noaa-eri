@@ -440,6 +440,25 @@ with tempfile.TemporaryDirectory() as tmp:
     check(keys_direct == ["acct/product/catalog.json"], f"direct key, got {keys_direct}")
     check(keys_proxy == ["product/catalog.json"], f"proxied key, got {keys_proxy}")
 
+# The root guard: the template root, an unreadable root and a BOM.
+from publish import root_problem  # noqa: E402
+
+with tempfile.TemporaryDirectory() as tmp:
+    base = Path(tmp)
+    cfg = {"publish_dir": "catalog"}
+    root_json = base / "catalog" / "catalog.json"
+    write(root_json, '\ufeff{"id": "example-catalog"}')
+    check(bool(root_problem(cfg, base)) and "example-catalog" in root_problem(cfg, base),
+          "the template root behind a byte order mark is refused")
+    write(root_json, '{"id": "noaa-eri", "links": [')
+    check(bool(root_problem(cfg, base)), "a truncated root is refused")
+    write(root_json, "[]")
+    check(bool(root_problem(cfg, base)), "a root that is not an object is refused")
+    root_json.unlink()
+    check(bool(root_problem(cfg, base)), "a missing root is refused")
+    write(root_json, '\ufeff{"id": "noaa-eri"}')
+    check(root_problem(cfg, base) is None, "a real root passes, byte order mark or not")
+
 if errors:
     print("\n".join(f"error  {e}" for e in errors))
     raise SystemExit(1)
