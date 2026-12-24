@@ -230,6 +230,8 @@ def overview_asset(eid: str, event_dir: Path, existing: dict | None, projected: 
     tif = OVERVIEW_DIR / f"{eid}.tif"
     meta = load_json(OVERVIEW_DIR / f"{eid}.json")
     target = event_dir / "overview.tif"
+    if not projected:
+        return None  # oblique photos only: nothing to show, whatever work/ holds
     if tif.exists() and meta:
         if not target.exists() or target.stat().st_size != tif.stat().st_size or sha256_file(target) != sha256_file(tif):
             shutil.copyfile(tif, target)
@@ -254,7 +256,7 @@ def overview_asset(eid: str, event_dir: Path, existing: dict | None, projected: 
         }
     # No local overview: keep the published one (the sync skips unchanged
     # events), unless the event has no map-projected tile left to show.
-    if existing and "overview" in existing.get("assets", {}) and projected:
+    if existing and "overview" in existing.get("assets", {}):
         return existing["assets"]["overview"]
     return None
 
@@ -462,27 +464,38 @@ def main() -> int:
     ap.add_argument("--events", help="comma-separated collection ids to rebuild (default: all)")
     ap.add_argument("--from-published", action="store_true",
                     help="rebuild every tracked collection from its published items.parquet")
+    ap.add_argument("--fill-from-published", action="store_true",
+                    help="build from work/items, and rebuild each tracked collection that has no "
+                         "work/items file (an event still being probed) from its published items.parquet")
     args = ap.parse_args()
     events = json.loads(EVENTS_FILE.read_text())
+    tracked = {}
+    for path in sorted(CATALOG.glob("[0-9][0-9][0-9][0-9]/*/collection.json")):
+        c = json.loads(path.read_text())
+        tracked[c["id"]] = (c["eri:prefix"], path.parent.parent.name)
+    # (prefix, items file, published): published sources keep the downloaded
+    # file as the mirror and are not rewritten.
+    sources: list[tuple[str, Path, bool]] = []
     if args.from_published:
-        sources = []
-        for path in sorted(CATALOG.glob("[0-9][0-9][0-9][0-9]/*/collection.json")):
-            c = json.loads(path.read_text())
-            sources.append((c["eri:prefix"], fetch_published(c["id"], path.parent.parent.name)))
+        sources = [(prefix, fetch_published(eid, year), True) for eid, (prefix, year) in tracked.items()]
     else:
         wanted = set(args.events.split(",")) if args.events else None
-        sources = []
         for path in sorted(ITEMS_DIR.glob("*.parquet")):
             if wanted and path.stem not in wanted:
                 continue
             first = duckdb.sql(f"select \"eri:event\" from '{path}' limit 1").fetchall()[0][0]
-            sources.append((first, path))
+            sources.append((first, path, False))
+        if args.fill_from_published:
+            local = {p.stem for p in ITEMS_DIR.glob("*.parquet")}
+            sources += [(prefix, fetch_published(eid, year), True)
+                        for eid, (prefix, year) in tracked.items() if eid not in local]
     if not sources:
         sys.exit("nothing to assemble")
-    for prefix, path in sources:
+    for prefix, path, published in sources:
         items = read_items_parquet(path)
-        doc = write_collection(prefix, events.get(prefix, {}), items, args.from_published)
-        print(f"{doc['id']}: {len(items):,} items, grid {doc['eri:grid']}", flush=True)
+        doc = write_collection(prefix, events.get(prefix, {}), items, published)
+        print(f"{doc['id']}: {len(items):,} items, grid {doc['eri:grid']}"
+              f"{' (from the published index)' if published else ''}", flush=True)
     write_years_and_root(events)
     (WORK / "assemble.done").parent.mkdir(parents=True, exist_ok=True)
     return 0

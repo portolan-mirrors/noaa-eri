@@ -46,15 +46,19 @@ from rasterio.warp import reproject  # noqa: E402
 from eri_common import CATALOG, id_year, ITEMS_DIR, OVERVIEW_DIR  # noqa: E402
 
 MAX_PX = 2048
+# Part of every tiles signature: bump it when a change to render_tile or
+# paste changes the pixels, so every overview is rebuilt once.
+RENDERER = "2"
 
 
 def tiles_signature(tiles: list[tuple]) -> str:
     """A digest of everything an overview is drawn from: each tile's href,
-    ETag (a replaced file), date (the paste order), CRS, transform, shape and
-    footprint. Checksums are left out, so their backfill rebuilds nothing."""
-    h = hashlib.sha256()
+    ETag (a replaced file), date (the paste order), CRS, transform, shape,
+    footprint and mask kind, plus RENDERER (bump it when the drawing
+    changes). Checksums are left out, so their backfill rebuilds nothing."""
+    h = hashlib.sha256(RENDERER.encode())
     for t in sorted(tiles, key=lambda t: t[0]):
-        h.update(repr((t[0], t[10], str(t[8]), t[1], list(t[2]), list(t[3]), t[4:8])).encode())
+        h.update(repr((t[0], t[10], str(t[8]), t[1], list(t[2]), list(t[3]), t[4:8], t[11])).encode())
     return h.hexdigest()
 
 
@@ -73,12 +77,13 @@ def load_tiles(event: str) -> list[tuple]:
     code = '"proj:code"' if "proj:code" in cols else "null"
     inferred = '"eri:crs_inferred"' if "eri:crs_inferred" in cols else "null"
     wkt = '"proj:wkt2"' if "proj:wkt2" in cols else "null"
+    mask = '"eri:mask"' if "eri:mask" in cols else "null"
     if "proj:transform" not in cols:
         return []  # every tile is an oblique photo with no geotransform
     return duckdb.sql(f"""
         select assets.image.href, coalesce({code}, {wkt}, {inferred}) crs,
                "proj:transform", "proj:shape", bbox.xmin, bbox.ymin, bbox.xmax, bbox.ymax,
-               datetime, "eri:bands", "eri:etag"
+               datetime, "eri:bands", "eri:etag", {mask}
         from '{path}' where "eri:georeferencing" <> 'none' order by datetime, id""").fetchall()
 
 
@@ -87,7 +92,7 @@ def render_tile(grid, tile) -> tuple[int, int, np.ndarray] | str | None:
     window of the grid. Runs in a worker process: GDAL reads from threads of
     one process serialize, and scale only across processes. Returns (row0,
     col0, rgba), an error string, or None for a tile outside the grid."""
-    url, crs, tr, shape, w, s, e, n, _dt, _bands, _etag = tile
+    url, crs, tr, shape, w, s, e, n, _dt, _bands, _etag, _mask = tile
     res, x0, y0, width, height = grid
     if not crs:
         return f"{url}: no CRS to reproject from (proj:code, proj:wkt2 and eri:crs_inferred are all null)"

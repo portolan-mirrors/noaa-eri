@@ -31,7 +31,7 @@ import duckdb
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from eri_common import LISTING, PROBE_DIR, tile_url, tile_parts
+from eri_common import LISTING, PROBE_DIR, probe_source, tile_url, tile_parts
 
 os.environ.setdefault("GDAL_DISABLE_READDIR_ON_OPEN", "EMPTY_DIR")
 os.environ.setdefault("GDAL_HTTP_MAX_RETRY", "6")
@@ -144,8 +144,8 @@ def pending(limit: int | None, shard: int = 0, of: int = 1) -> list[tuple[str, s
     done = set()
     if any(PROBE_DIR.glob("shard-*.parquet")):
         # A row from before the mask field existed counts as not probed.
-        done = set(con.sql(f"""select key, etag from read_parquet('{PROBE_DIR}/shard-*.parquet',
-            union_by_name = true) where error is null and mask is not null""").fetchall())
+        done = set(con.sql(f"""select key, etag from {probe_source(con, PROBE_DIR)}
+            where error is null and mask is not null""").fetchall())
     todo = [t for t in tiles if t not in done]
     return todo[:limit] if limit else todo
 

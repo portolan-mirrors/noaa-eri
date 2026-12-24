@@ -34,7 +34,7 @@ from datetime import datetime, timezone
 import duckdb
 import rustac
 
-from eri_common import (CHECKSUM_DIR, EVENTS_FILE, ITEMS_DIR, LISTING, PROBE_DIR, UPSTREAM_INDEX,
+from eri_common import (CHECKSUM_DIR, EVENTS_FILE, ITEMS_DIR, LISTING, PROBE_DIR, UPSTREAM_INDEX, probe_source,
                         event_id, flight_id, href, item_id, tile_parts)
 
 STAC_EXTENSIONS = [
@@ -51,12 +51,12 @@ def load(con) -> list[tuple]:
     if not any(PROBE_DIR.glob("*.parquet")):
         sys.exit("no probe results; run tools/probe.py")
     con.execute(f"create view listing as select * from '{LISTING}'")
-    # The newest successful probe of each (key, etag).
+    # The newest complete probe of each (key, etag): no error, and a mask
+    # (rows from before the mask field count as not probed).
     con.execute(f"""create view probe as select * from (
-        select *, row_number() over (partition by key, etag
-                                     order by (mask is not null) desc, filename desc) rn
-        from read_parquet('{PROBE_DIR}/*.parquet', filename=true, union_by_name=true)
-        where error is null) where rn = 1""")
+        select *, row_number() over (partition by key, etag order by filename desc) rn
+        from {probe_source(con, PROBE_DIR)}
+        where error is null and mask is not null) where rn = 1""")
     if any(CHECKSUM_DIR.glob("*.parquet")):
         con.execute(f"""create view sums as select key, etag, any_value(sha256) sha256
             from read_parquet('{CHECKSUM_DIR}/*.parquet', union_by_name=true)
@@ -157,12 +157,11 @@ def make_item(event: str, flight: str, stem: str, row: dict, qualify: bool) -> d
         "eri:compression": row["compression"],
         "eri:overviews": row["overviews"],
         "eri:bands": row["bands"],
-        # How GDAL masks the tile: by its alpha band, by a nodata value, or
-        # not at all (3-band tiles with neither).
         # The listed ETag: joins with a bucket listing, and changes when NOAA
         # replaces the file.
         "eri:etag": row["etag"],
-        "eri:mask": "alpha" if row["alpha"] else ("nodata" if row["nodata"] is not None else "none"),
+        # How GDAL masks the tile, as probe.py recorded it (mask_kind).
+        "eri:mask": row["mask"],
         "eri:nodata": row["nodata"],
         "proj:shape": [row["height"], row["width"]],
     }
@@ -205,6 +204,7 @@ def main() -> int:
     report: dict = {"events": {}, "unprobed": 0, "ungeoreferenced": 0, "excluded_events": {},
                     "bbox_mismatch": 0, "undated": 0}
     seen: dict[str, set] = defaultdict(set)
+    incomplete: set[str] = set()
     stems: dict[tuple, int] = defaultdict(int)
     for row in rows:
         parts = tile_parts(row["key"])
@@ -220,6 +220,7 @@ def main() -> int:
             continue
         if row["unprobed"]:
             report["unprobed"] += 1
+            incomplete.add(event)
             continue
         if row["west"] is None:
             # The file declares no CRS. NOAA's index still has a footprint:
@@ -255,6 +256,12 @@ def main() -> int:
             report["bbox_mismatch"] += 1
         by_event[event].append(item)
 
+    # An event with a tile not probed yet is not written at all, so a
+    # partial event never replaces a complete published one; the sync
+    # rebuilds it from the published index until the probes catch up.
+    for event in sorted(incomplete):
+        by_event.pop(event, None)
+    report["incomplete_events"] = sorted(incomplete)
     unknown = sorted(set(by_event) - set(events))
     if unknown:
         # A new event gets a collection automatically; tools/events.json only
@@ -284,7 +291,8 @@ def main() -> int:
     print(f"{report['items']:,} items in {len(by_event)} events -> {ITEMS_DIR}")
     print(json.dumps({k: v for k, v in report.items() if k != "events"}, indent=1))
     if report["unprobed"]:
-        print(f"warning: {report['unprobed']} tiles have no probe yet; run tools/probe.py", file=sys.stderr)
+        print(f"warning: {report['unprobed']} tiles have no probe yet, so these events were not written: "
+              f"{', '.join(report['incomplete_events'])}; run tools/probe.py", file=sys.stderr)
     return 0
 
 

@@ -95,3 +95,11 @@ def href(key: str) -> str:
 def tile_url(key: str) -> str:
     """Where the shard tools read an object from (href unless testing)."""
     return TILE_BASE + quote(key, safe="/")
+
+
+def probe_source(con, directory: Path = PROBE_DIR) -> str:
+    """SQL for every probe row under directory, with a mask column even when
+    every file predates it (as null, so those rows count as not probed)."""
+    glob = f"read_parquet('{directory}/*.parquet', union_by_name = true, filename = true)"
+    cols = {r[0] for r in con.sql(f"describe select * from {glob}").fetchall()}
+    return glob if "mask" in cols else f"(select *, null::varchar as mask from {glob})"

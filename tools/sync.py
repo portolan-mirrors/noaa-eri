@@ -40,8 +40,8 @@ from pathlib import Path
 
 import duckdb
 
-from eri_common import (CHECKSUM_DIR, LISTING, PROBE_DIR, ROOT, STATE_BASE, UPSTREAM_INDEX, UPSTREAM_INDEX_URL,
-                        WORK, tile_parts)
+from eri_common import (CATALOG, CHECKSUM_DIR, LISTING, PROBE_DIR, ROOT, STATE_BASE, UPSTREAM_INDEX,
+                        UPSTREAM_INDEX_URL, WORK, probe_source, tile_parts)
 
 TOOLS = Path(__file__).resolve().parent
 SYNC = WORK / "sync"
@@ -66,7 +66,8 @@ def run(script: str, *args: str, ok: tuple[int, ...] = (0,)) -> int:
 
 
 def fetch(url: str, path: Path) -> bool:
-    """Download url to path. False on 404 (no state yet)."""
+    """Download url to path. False on 404 (no state yet), after removing any
+    older local copy, so a reused workspace never diffs against stale state."""
     path.parent.mkdir(parents=True, exist_ok=True)
     try:
         with urllib.request.urlopen(url, timeout=300) as resp:
@@ -75,6 +76,7 @@ def fetch(url: str, path: Path) -> bool:
             tmp.replace(path)
     except urllib.error.HTTPError as exc:
         if exc.code == 404:
+            path.unlink(missing_ok=True)
             return False
         raise
     return True
@@ -99,14 +101,17 @@ def backlog(con) -> tuple[int, int]:
     con.execute("create or replace temp table tiles (key varchar, etag varchar)")
     con.executemany("insert into tiles values (?, ?)", tile_keys)
 
-    def missing(directory: Path, ok: str) -> int:
+    def missing(directory: Path, source: str, ok: str) -> int:
         if not any(directory.glob("*.parquet")):
             return len(tile_keys)
         return con.sql(f"""select count(*) from tiles t where not exists (
-            select 1 from read_parquet('{directory}/*.parquet', union_by_name = true) s
-            where s.key = t.key and s.etag = t.etag and {ok})""").fetchall()[0][0]
+            select 1 from {source} s where s.key = t.key and s.etag = t.etag and {ok})""").fetchall()[0][0]
 
-    return missing(PROBE_DIR, "s.error is null and s.mask is not null"), missing(CHECKSUM_DIR, "s.sha256 is not null")
+    unprobed = missing(PROBE_DIR, probe_source(con, PROBE_DIR) if any(PROBE_DIR.glob("*.parquet")) else "",
+                       "s.error is null and s.mask is not null")
+    unhashed = missing(CHECKSUM_DIR, f"read_parquet('{CHECKSUM_DIR}/*.parquet', union_by_name = true)",
+                       "s.sha256 is not null")
+    return unprobed, unhashed
 
 
 def compact_state(con) -> None:
@@ -114,12 +119,17 @@ def compact_state(con) -> None:
     SYNC.mkdir(parents=True, exist_ok=True)
     con.execute(f"create or replace temp view listed as select key, etag from '{LISTING}'")
     con.execute(f"""copy (
-        select p.* exclude (filename) from read_parquet('{PROBE_DIR}/*.parquet', union_by_name = true,
-                                                         filename = true) p
+        select p.* exclude (filename) from {probe_source(con, PROBE_DIR)} p
         join listed using (key, etag)
         qualify row_number() over (partition by key, etag
                                    order by (error is null and mask is not null) desc, filename desc) = 1
         order by key) to '{OUT['probe.parquet']}' (format parquet, compression zstd)""")
+    if not any(CHECKSUM_DIR.glob("*.parquet")):
+        # Nothing hashed yet (--hash-budget-gb 0 and no state): an empty file.
+        con.execute(f"""copy (select null::varchar key, null::varchar etag, null::bigint size,
+            null::varchar sha256, null::varchar error where false)
+            to '{OUT['checksums.parquet']}' (format parquet)""")
+        return
     # Successes once each; failures kept (they order the retries) only for
     # tiles that have no success.
     con.execute(f"""copy (
@@ -133,6 +143,17 @@ def compact_state(con) -> None:
         select * from s where sha256 is null and not exists (
             select 1 from ok where ok.key = s.key and ok.etag = s.etag)
         order by key) to '{OUT['checksums.parquet']}' (format parquet, compression zstd)""")
+
+
+def vanished_events(listing: dict) -> list[str]:
+    """Tracked collections whose NOAA folder has no tile left in the listing."""
+    prefixes = {parts[0] for k in listing if (parts := tile_parts(k))}
+    gone = []
+    for path in sorted(CATALOG.glob("[0-9][0-9][0-9][0-9]/*/collection.json")):
+        prefix = json.loads(path.read_text()).get("eri:prefix")
+        if prefix not in prefixes:
+            gone.append(prefix)
+    return gone
 
 
 def output(**values: str) -> None:
@@ -172,16 +193,27 @@ def main() -> int:
         output(changed="false")
         return 0
 
-    fetch(UPSTREAM_INDEX_URL, UPSTREAM_INDEX)
+    vanished = vanished_events(new)
+    if vanished:
+        # The commit job adds files and never deletes them, so a removed
+        # event is a maintainer's call: delete its directory in a pull request.
+        sys.exit(f"NOAA's bucket no longer holds these tracked events: {', '.join(vanished)}. "
+                 "Remove their directories under catalog/ by hand, then rerun.")
+    if not fetch(UPSTREAM_INDEX_URL, UPSTREAM_INDEX):
+        sys.exit(f"NOAA's index {UPSTREAM_INDEX_URL} is missing; the dates come from it")
     if unprobed:
         run("probe.py", "--workers", "24", "--max-minutes", str(args.probe_minutes), ok=(0, 1, 3))
     if unhashed and args.hash_budget_gb > 0:
         run("hash_assets.py", "--workers", "16", "--budget-gb", str(args.hash_budget_gb),
             "--max-minutes", str(args.hash_minutes), ok=(0, 1, 3))
+    # Events with a tile still unprobed are not written by build_items.py;
+    # assemble.py rebuilds them from their published index instead.
     run("build_items.py")
+    # --force does not reach overview.py: an overview is rebuilt only when
+    # its tiles signature changes (bump RENDERER there to redraw them all).
     run("overview.py", "--skip-published")
-    run("thumbnail.py", ok=(0, 1))  # a failed gate keeps the old image, or none
-    run("assemble.py")
+    run("thumbnail.py", ok=(0, 2))  # 2: a failed coverage gate keeps the old image, or none
+    run("assemble.py", "--fill-from-published")
     compact_state(con)
     report["unprobed_after"], report["unhashed_after"] = backlog(con)
     DIFF.write_text(json.dumps(report, indent=1) + "\n")

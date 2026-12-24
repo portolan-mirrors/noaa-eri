@@ -11,7 +11,7 @@ An event with no overview, because every tile is an oblique photo with no
 geotransform, gets its tiles' footprint boxes (NOAA's index) drawn instead.
 
 Gate 1 of the skill, automated: the imagery must cover at least MIN_COVER of
-the frame, or the image is not written and the script exits 1. Gate 2,
+the frame, or the image is not written and the script exits 2. Gate 2,
 looking at the image, stays a person's or an agent's job.
 
 Run it before tools/assemble.py, which records the image's file:size and
@@ -223,7 +223,9 @@ def main() -> int:
         result = render(ev, args.force)
         failed += result.startswith("FAILED")
         print(f"{ev}: {result}", flush=True)
-    return 1 if failed else 0
+    # 2, not 1: a failed coverage gate is an expected outcome the sync
+    # tolerates; any other error exits 1 through the traceback.
+    return 2 if failed else 0
 
 
 if __name__ == "__main__":

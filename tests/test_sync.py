@@ -1,0 +1,180 @@
+#!/usr/bin/env python3
+"""Offline tests of the sync's decisions: what counts as work, and the state.
+
+tools/sync.py is run with its network calls replaced: list_bucket.py and the
+state downloads are stubbed with files in a temporary work directory, and
+the rebuild scripts are recorded instead of run.
+
+Run: .venv/bin/python tests/test_sync.py
+"""
+from __future__ import annotations
+
+import importlib
+import json
+import os
+import sys
+import tempfile
+from datetime import datetime, timezone
+from pathlib import Path
+
+import pyarrow as pa
+import pyarrow.parquet as pq
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tools"))
+
+failures: list[str] = []
+
+
+def check(cond: bool, what: str) -> None:
+    print(("ok    " if cond else "FAIL  ") + what)
+    if not cond:
+        failures.append(what)
+
+
+def listing(path: Path, rows: list[tuple]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    pq.write_table(pa.table({
+        "key": [r[0] for r in rows], "size": pa.array([r[1] for r in rows], pa.int64()),
+        "etag": [r[2] for r in rows],
+        "last_modified": pa.array([datetime(2026, 1, 1, tzinfo=timezone.utc)] * len(rows),
+                                  pa.timestamp("us", tz="UTC")),
+    }), path)
+
+
+def probes(path: Path, rows: list[tuple], with_mask: bool = True) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    cols = {"key": [r[0] for r in rows], "etag": [r[1] for r in rows],
+            "error": pa.array([None] * len(rows), pa.string())}
+    if with_mask:
+        cols["mask"] = ["alpha"] * len(rows)
+    pq.write_table(pa.table(cols), path)
+
+
+def sums(path: Path, rows: list[tuple]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    pq.write_table(pa.table({"key": [r[0] for r in rows], "etag": [r[1] for r in rows],
+                             "size": pa.array([1] * len(rows), pa.int64()),
+                             "sha256": [r[2] for r in rows],
+                             "error": pa.array([None if r[2] else "boom" for r in rows], pa.string())}), path)
+
+
+def fresh(tmp: Path):
+    """sync and eri_common re-imported against a temporary work directory."""
+    os.environ["ERI_WORK"] = str(tmp / "work")
+    import eri_common
+    import sync
+    importlib.reload(eri_common)
+    importlib.reload(sync)
+    sync.CATALOG = tmp / "catalog"
+    return sync
+
+
+TILES = [("E_2020/f/a.tif", 1, "1"), ("E_2020/f/b.tif", 1, "2")]
+
+
+def scenario(tmp: Path, *, state_listing, state_probes, state_sums, force=False, vanished=False):
+    """Run sync.main() with stubbed downloads and scripts. Returns (exit, scripts run, outputs)."""
+    sync = fresh(tmp)
+    ran: list[str] = []
+    out: dict[str, str] = {}
+    remote = tmp / "remote"
+    listing(remote / "listing.parquet", state_listing)
+    if state_probes is not None:
+        probes(remote / "probe.parquet", state_probes)
+    if state_sums is not None:
+        sums(remote / "checksums.parquet", state_sums)
+    if vanished:
+        coll = sync.CATALOG / "2019" / "gone-2019"
+        coll.mkdir(parents=True)
+        (coll / "collection.json").write_text(json.dumps({"eri:prefix": "2019_Gone"}))
+
+    def run(script, *args, ok=(0,)):
+        ran.append(script)
+        if script == "list_bucket.py":
+            listing(sync.LISTING, TILES)
+        return 0
+
+    def fetch(url, path):
+        src = remote / url.rsplit("/", 1)[-1]
+        if url.endswith("noaa_eri_stac.parquet"):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"x")
+            return True
+        if not src.exists():
+            path.unlink(missing_ok=True)
+            return False
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(src.read_bytes())
+        return True
+
+    sync.run, sync.fetch = run, fetch
+    sync.output = lambda **kw: out.update(kw)
+    sys.argv = ["sync.py"] + (["--force"] if force else [])
+    try:
+        code = sync.main()
+    except SystemExit as exc:
+        code = exc.code
+    return code, ran, out, sync
+
+
+def main() -> int:
+    hashed = [("E_2020/f/a.tif", "1", "aa"), ("E_2020/f/b.tif", "2", "bb")]
+    probed = [("E_2020/f/a.tif", "1"), ("E_2020/f/b.tif", "2")]
+    with tempfile.TemporaryDirectory() as tmp:
+        code, ran, out, _ = scenario(Path(tmp), state_listing=TILES, state_probes=probed, state_sums=hashed)
+        check(out.get("changed") == "false" and ran == ["list_bucket.py"],
+              "same listing, all probed and hashed: nothing runs, changed=false")
+    with tempfile.TemporaryDirectory() as tmp:
+        code, ran, out, _ = scenario(Path(tmp), state_listing=TILES, state_probes=probed, state_sums=hashed,
+                                     force=True)
+        check(out.get("changed") == "true" and "assemble.py" in ran, "--force rebuilds")
+    with tempfile.TemporaryDirectory() as tmp:
+        code, ran, out, sync = scenario(Path(tmp), state_listing=TILES[:1], state_probes=probed[:1],
+                                        state_sums=hashed[:1])
+        check(out.get("changed") == "true" and "probe.py" in ran and "hash_assets.py" in ran,
+              "a new tile is probed and hashed")
+        check(ran.index("build_items.py") < ran.index("overview.py") < ran.index("thumbnail.py")
+              < ran.index("assemble.py"), "the rebuild runs in order: items, overview, thumbnail, tree")
+        diff = json.loads(sync.DIFF.read_text())
+        check(diff["added"] == 1 and diff["unprobed"] == 1, "diff.json records the added, unprobed tile")
+        state = pq.read_table(sync.OUT["checksums.parquet"]).to_pylist()
+        check([r["key"] for r in state] == ["E_2020/f/a.tif"], "the checksum state keeps the listed, hashed tile")
+    with tempfile.TemporaryDirectory() as tmp:
+        code, ran, out, _ = scenario(Path(tmp), state_listing=TILES, state_probes=probed, state_sums=None)
+        check(out.get("changed") == "true" and "hash_assets.py" in ran and "probe.py" not in ran,
+              "no checksum state: hashing is work, probing is not")
+    with tempfile.TemporaryDirectory() as tmp:
+        sync = fresh(Path(tmp))
+        probes(sync.PROBE_STATE, probed, with_mask=False)
+        import duckdb
+        listing(sync.LISTING, TILES)
+        unprobed, _ = sync.backlog(duckdb.connect())
+        check(unprobed == 2, "probe rows from before the mask field count as unprobed (no mask column at all)")
+    with tempfile.TemporaryDirectory() as tmp:
+        code, ran, out, _ = scenario(Path(tmp), state_listing=TILES, state_probes=probed, state_sums=hashed,
+                                     force=True, vanished=True)
+        check(code not in (0, None) and "assemble.py" not in ran and "changed" not in out,
+              "a tracked event gone from the bucket stops the sync before any rebuild")
+    with tempfile.TemporaryDirectory() as tmp:
+        sync = fresh(Path(tmp))
+        stale = sync.PREVIOUS
+        stale.parent.mkdir(parents=True, exist_ok=True)
+        stale.write_bytes(b"stale")
+        sync.urllib.request.urlopen = _raise_404
+        check(sync.fetch("https://example.invalid/sync/listing.parquet", stale) is False and not stale.exists(),
+              "a 404 for the state removes the stale local copy")
+    if failures:
+        print(f"\n{len(failures)} failed")
+        return 1
+    print("\nall sync tests passed")
+    return 0
+
+
+def _raise_404(*_a, **_kw):
+    import urllib.error
+    raise urllib.error.HTTPError("https://example.invalid", 404, "Not Found", {}, None)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
