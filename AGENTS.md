@@ -142,7 +142,8 @@ the catalog, commit, and only then upload the state, as the workflow does:
   # Source Coop credentials last about an hour and a full publish takes longer: use a
   # credential_process profile, which boto3 refreshes, not exported keys.
   # Nothing inherited may win over it: no exported keys, no other profile or credentials file.
-  unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_DEFAULT_PROFILE
+  unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_DEFAULT_PROFILE \
+        AWS_WEB_IDENTITY_TOKEN_FILE AWS_ROLE_ARN AWS_ROLE_SESSION_NAME
   export AWS_CONFIG_FILE="$PWD/work/aws-source-coop.config" AWS_SHARED_CREDENTIALS_FILE=/dev/null AWS_PROFILE=source-coop
   printf '[profile source-coop]\ncredential_process = "%s" creds\n' ~/.cargo/bin/source-coop > "$AWS_CONFIG_FILE"
   .venv/bin/python tools/publish_state.py --via-proxy --confirm --mark-pending  # --init the first time
