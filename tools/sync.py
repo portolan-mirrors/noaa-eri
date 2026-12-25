@@ -40,7 +40,7 @@ from pathlib import Path
 
 import duckdb
 
-from eri_common import (CATALOG, CHECKSUM_DIR, LISTING, PROBE_DIR, ROOT, STATE_BASE, UPSTREAM_INDEX,
+from eri_common import (CATALOG, CHECKSUM_DIR, ITEMS_DIR, LISTING, PROBE_DIR, ROOT, STATE_BASE, UPSTREAM_INDEX,
                         UPSTREAM_INDEX_URL, WORK, probe_source, tile_parts)
 
 TOOLS = Path(__file__).resolve().parent
@@ -212,14 +212,18 @@ def main() -> int:
     if unhashed and args.hash_budget_gb > 0:
         run("hash_assets.py", "--workers", "16", "--budget-gb", str(args.hash_budget_gb),
             "--max-minutes", str(args.hash_minutes), ok=(0, 1, 3))
-    # Events with a tile still unprobed are not written by build_items.py;
-    # assemble.py rebuilds them from their published index instead.
     run("build_items.py")
+    # build_items.py writes no event with a tile still unprobed. Publishing
+    # without it would drop it from the year and root links, so stop: the
+    # next run probes on (the state is not advanced).
+    incomplete = json.loads((ITEMS_DIR / "report.json").read_text()).get("incomplete_events") or {}
+    if incomplete:
+        sys.exit(f"events with tiles not probed yet: {', '.join(incomplete)}; nothing is published this run")
     # --force does not reach overview.py: an overview is rebuilt only when
     # its tiles signature changes (bump RENDERER there to redraw them all).
     run("overview.py", "--skip-published")
     run("thumbnail.py", ok=(0, 2))  # 2: a failed coverage gate keeps the old image, or none
-    run("assemble.py", "--fill-from-published")
+    run("assemble.py")
     compact_state(con)
     report["unprobed_after"], report["unhashed_after"] = backlog(con)
     DIFF.write_text(json.dumps(report, indent=1) + "\n")

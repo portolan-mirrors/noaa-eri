@@ -99,7 +99,10 @@ the tree from the published indexes, and then `git status --untracked-files=all 
 - Dates come from NOAA's index (`eri:date_source` noaa-index), else from the flight folder name.
 - Tiles with a UTM geotransform and no CRS keep `proj:code` null; `eri:crs_inferred` holds the NAD83
   UTM zone that places the tile on NOAA's footprint. Oblique photos keep NOAA's bbox and
-  `eri:georeferencing` none, and get no `visual` role.
+  `eri:georeferencing` none, and get no `visual` role. A tile with neither a footprint nor a date
+  would be left out and counted in `work/items/report.json` (none is, as of this build).
+- An event with a tile not yet probed is not built, and the sync stops without publishing until the
+  probes catch up, so no published event ever loses tiles or links.
 - `file:checksum` is a sha256 multihash computed by streaming each tile with `If-Match` on the listed
   ETag. NOAA's ETags are mostly multipart and are not checksums.
 - The overview per event is built from the tiles' internal overviews, so it reads kilobytes per tile.
@@ -126,7 +129,8 @@ only then the state:
 (
   set -euo pipefail   # a failed step stops the rest: never upload state for an unpublished catalog
   .venv/bin/python tools/sync.py --compact-state-only   # work/sync/ from this build's work/
-  eval "$(~/.cargo/bin/source-coop creds --format env)"
+  creds="$(~/.cargo/bin/source-coop creds --format env)"   # an assignment, so a failure stops here
+  eval "$creds"
   env -u AWS_PROFILE .venv/bin/python tools/publish.py --via-proxy --confirm
   env -u AWS_PROFILE .venv/bin/python tools/publish_state.py --via-proxy --confirm
 )

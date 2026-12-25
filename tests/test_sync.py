@@ -73,7 +73,8 @@ def fresh(tmp: Path):
 TILES = [("E_2020/f/a.tif", 1, "1"), ("E_2020/f/b.tif", 1, "2")]
 
 
-def scenario(tmp: Path, *, state_listing, state_probes, state_sums, force=False, vanished=False):
+def scenario(tmp: Path, *, state_listing, state_probes, state_sums, force=False, vanished=False,
+             incomplete=None):
     """Run sync.main() with stubbed downloads and scripts. Returns (exit, scripts run, outputs)."""
     sync = fresh(tmp)
     ran: list[str] = []
@@ -93,6 +94,9 @@ def scenario(tmp: Path, *, state_listing, state_probes, state_sums, force=False,
         ran.append(script)
         if script == "list_bucket.py":
             listing(sync.LISTING, TILES)
+        if script == "build_items.py":
+            sync.ITEMS_DIR.mkdir(parents=True, exist_ok=True)
+            (sync.ITEMS_DIR / "report.json").write_text(json.dumps({"incomplete_events": incomplete}))
         return 0
 
     def fetch(url, path):
@@ -156,6 +160,11 @@ def main() -> int:
                                      force=True, vanished=True)
         check(code not in (0, None) and "assemble.py" not in ran and "changed" not in out,
               "a tracked event gone from the bucket stops the sync before any rebuild")
+    with tempfile.TemporaryDirectory() as tmp:
+        code, ran, out, _ = scenario(Path(tmp), state_listing=TILES[:1], state_probes=probed[:1],
+                                     state_sums=hashed[:1], incomplete={"e-2020": ["unprobed tiles"]})
+        check(code not in (0, None) and "assemble.py" not in ran and "changed" not in out,
+              "an event with unprobed tiles stops the sync before assembly and publishing")
     with tempfile.TemporaryDirectory() as tmp:
         sync = fresh(Path(tmp))
         stale = sync.PREVIOUS

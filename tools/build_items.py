@@ -229,9 +229,8 @@ def main() -> int:
             # geotransform at all (oblique photos, not map-projected).
             ub = row["bbox"]
             if not ub or row["transform"] is None:
+                # Left out, like Wilma's tiles: nothing places it on a map.
                 report["ungeoreferenced"] += 1
-                incomplete[event].add("tiles with no CRS and no footprint in NOAA's index (rebuild once NOAA's "
-                                      "index has their footprints)")
                 continue
             row.update(west=ub["xmin"], south=ub["ymin"], east=ub["xmax"], north=ub["ymax"])
             if row["transform"][:5] == [1.0, 0.0, 0.0, 0.0, 1.0]:
@@ -247,9 +246,8 @@ def main() -> int:
             row["georef"] = "full"
         item = make_item(event, flight, stem, row, stems[(event, item_id(stem))] > 1)
         if item["properties"]["datetime"] is None:
+            # Left out: a STAC item needs a date (add a rule to dated()).
             report["undated"] += 1
-            incomplete[event].add("tiles with no date in NOAA's index or the flight name (add the date to "
-                                  "NOAA's index or a date rule to build_items.py, then rebuild)")
             continue
         if item["id"] in seen[event]:
             sys.exit(f"duplicate item id {item['id']} in {event}")
@@ -261,8 +259,8 @@ def main() -> int:
         by_event[event].append(item)
 
     # An event with a tile not probed yet is not written at all, so a
-    # partial event never replaces a complete published one; the sync
-    # rebuilds it from the published index until the probes catch up.
+    # partial event is never published; tools/sync.py stops on it, and the
+    # next run probes on.
     for event in sorted(incomplete):
         by_event.pop(event, None)
     report["incomplete_events"] = {e: sorted(r) for e, r in sorted(incomplete.items())}

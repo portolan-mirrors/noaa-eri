@@ -552,10 +552,11 @@ def verify_publication(eid: str, year: str, strict: bool) -> tuple[Path, dict]:
     uploads files one by one, so a failed publish can leave a mix).
 
     strict (the weekly drift check): the published collection.json also
-    equals the committed one. A pull request or a merged change that edits
-    metadata differs from the publication by design, so CI and the sync
-    leave this out; they rebuild the metadata over the verified published
-    data. Returns the staged index and the published collection.json."""
+    equals the committed one. A pull request that edits metadata differs
+    from the publication by design, so CI leaves this out and rebuilds the
+    metadata over the verified published data. Returns the staged index
+    and the published collection.json. Only --from-published uses this; it
+    publishes nothing."""
     rel = f"{year}/{eid}"
     event_dir = CATALOG / year / eid
 
@@ -609,11 +610,6 @@ def published_inventory() -> set[str]:
     return out
 
 
-def event_year_of(items_path: Path) -> str:
-    """The year folder of a work/items file (the id ends with the year)."""
-    return items_path.stem[-4:]
-
-
 def adopt_published(eid: str, year: str, staged: Path) -> Path:
     target = CATALOG / year / eid / "items.parquet"
     shutil.copyfile(staged, target)
@@ -626,16 +622,12 @@ def main() -> int:
     ap.add_argument("--from-published", action="store_true",
                     help="rebuild every tracked collection from its published items.parquet")
     ap.add_argument("--strict", action="store_true",
-                    help="with --from-published or --fill-from-published: the published collections must "
-                         "equal the committed ones, and (--from-published) the published root must list "
-                         "exactly the committed events")
-    ap.add_argument("--fill-from-published", action="store_true",
-                    help="build from work/items, and rebuild each tracked collection that has no "
-                         "work/items file (an event still being probed) from its published items.parquet")
+                    help="with --from-published: the published collections must equal the committed ones, "
+                         "and the published root must list exactly the committed events")
     args = ap.parse_args()
     events = json.loads(EVENTS_FILE.read_text())
     tracked = {}
-    if args.from_published or args.fill_from_published:
+    if args.from_published:
         # A committed collection deleted in the working tree would drop out
         # of the glob below, and so out of the links: refuse it instead.
         # From HEAD, so a staged deletion (git rm) counts as missing too.
@@ -663,9 +655,6 @@ def main() -> int:
                 continue
             first = duckdb.sql(f"select \"eri:event\" from '{path}' limit 1").fetchall()[0][0]
             sources.append((first, path, None))
-        if args.fill_from_published:
-            local = {p.stem for p in ITEMS_DIR.glob("*.parquet")}
-            fallback = [eid for eid in tracked if eid not in local]
     # Every publication is checked before any event is written.
     committed_set = {f"{year}/{eid}" for eid, (_prefix, year) in tracked.items()}
     if args.from_published and args.strict:
@@ -673,15 +662,6 @@ def main() -> int:
         if live != committed_set:
             sys.exit("the published catalog and git list different events: published only: "
                      f"{sorted(live - committed_set) or 'none'}; committed only: {sorted(committed_set - live) or 'none'}")
-    if args.fill_from_published:
-        # Every published event must survive this build: rebuilt from
-        # work/items or from its publication. One published by an earlier
-        # sync whose commit failed is in neither, and would be dropped.
-        local = {f"{event_year_of(p)}/{p.stem}" for p in ITEMS_DIR.glob("*.parquet")}
-        lost = published_inventory() - committed_set - local
-        if lost:
-            sys.exit(f"published events with no commit and no local items: {sorted(lost)}; "
-                     "commit them (rerun the failed commit job) before syncing again")
     checked = {eid: verify_publication(eid, tracked[eid][1], args.strict) for eid in fallback}
     sources += [(tracked[eid][0], adopt_published(eid, tracked[eid][1], checked[eid][0]), checked[eid][1])
                 for eid in fallback]

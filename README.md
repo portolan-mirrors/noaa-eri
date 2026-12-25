@@ -29,8 +29,8 @@ A scheduled GitHub Actions workflow ([`sync.yml`](.github/workflows/sync.yml)) r
 3. Otherwise it reads the header of each new tile, hashes up to 300 GB of unhashed tiles (the rest
    wait for the next run), and rebuilds every event's items in seconds. Overviews and thumbnails are
    rebuilt only for events whose set of tiles changed. A new NOAA event folder becomes a new
-   collection and appears in its year catalog and the root table without any edit here. An event
-   with a tile not yet readable keeps its published version until the next run. A tracked event
+   collection and appears in its year catalog and the root table without any edit here. If a tile
+   cannot be read yet, the run stops without publishing, and the next run continues. A tracked event
    whose folder leaves NOAA's bucket stops the sync, for a maintainer to remove by pull request.
 4. It runs the same gates as CI on the rebuilt tree, publishes with `tools/publish.py` (which uploads
    only files whose bytes changed), probes the published catalog, then advances the sync state.

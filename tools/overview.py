@@ -27,6 +27,8 @@ import os
 import sys
 import multiprocessing as mp
 import time
+import urllib.error
+import urllib.request
 
 os.environ.setdefault("GDAL_DISABLE_READDIR_ON_OPEN", "EMPTY_DIR")
 os.environ.setdefault("GDAL_HTTP_MAX_RETRY", "6")
@@ -44,6 +46,7 @@ from rasterio.transform import from_origin  # noqa: E402
 from rasterio.warp import reproject  # noqa: E402
 
 from eri_common import CATALOG, id_year, ITEMS_DIR, OVERVIEW_DIR  # noqa: E402
+from eri_site import public_url  # noqa: E402
 
 MAX_PX = 2048
 # Part of every tiles signature: bump it when a change to render_tile or
@@ -63,12 +66,25 @@ def tiles_signature(tiles: list[tuple]) -> str:
 
 
 def published_signature(event: str) -> str | None:
-    """The tiles signature recorded on the tracked collection's overview."""
+    """The tiles signature recorded on the tracked collection's overview, if
+    the published overview.tif is the file that asset describes (an earlier
+    sync may have uploaded a newer one and failed to commit); else None."""
     path = CATALOG / id_year(event) / event / "collection.json"
     if not path.exists():
         return None
     asset = json.loads(path.read_text()).get("assets", {}).get("overview") or {}
-    return asset.get("eri:tiles_signature")
+    if not asset.get("eri:tiles_signature"):
+        return None
+    h = hashlib.sha256()
+    try:
+        with urllib.request.urlopen(public_url(f"{id_year(event)}/{event}/overview.tif"), timeout=120) as r:
+            for chunk in iter(lambda: r.read(1 << 20), b""):
+                h.update(chunk)
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            return None
+        raise
+    return asset["eri:tiles_signature"] if "1220" + h.hexdigest() == asset.get("file:checksum") else None
 
 
 def load_tiles(event: str) -> list[tuple]:
