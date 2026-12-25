@@ -87,6 +87,15 @@ def load_tiles(event: str) -> list[tuple]:
         from '{path}' where "eri:georeferencing" <> 'none' order by datetime, id""").fetchall()
 
 
+def downsampled_transform(tr, shape, out_w: int, out_h: int) -> rasterio.Affine:
+    """The transform of a tile of shape (rows, cols) read at out_h x out_w.
+    Column terms (a, d) scale with the width, row terms (b, e) with the
+    height; b and d are 0 in every NOAA tile, but stay correct if not."""
+    a, b, c, d, e, f = tr
+    sx, sy = shape[1] / out_w, shape[0] / out_h
+    return rasterio.Affine(a * sx, b * sy, c, d * sx, e * sy, f)
+
+
 def tile_alpha(rgb: np.ndarray, mask: np.ndarray, all_valid: bool, kind: str | None) -> np.ndarray:
     """The alpha of a tile read at reduced resolution (0 or 255).
 
@@ -132,11 +141,7 @@ def render_tile(grid, tile) -> tuple[int, int, np.ndarray] | str | None:
         return f"{url}: {err}"
     alpha = tile_alpha(rgb, mask, all_valid, _mask)
     src = np.concatenate([rgb, alpha[None]], axis=0)
-    a, b, c, d, ee, f = tr
-    # Each column coefficient scales with the width, each row one with the
-    # height (b and d are 0 in every NOAA tile, but stay correct if not).
-    sx, sy = shape[1] / out_w, shape[0] / out_h
-    src_transform = rasterio.Affine(a * sx, b * sy, c, d * sx, ee * sy, f)
+    src_transform = downsampled_transform(tr, shape, out_w, out_h)
     dst = np.zeros((4, dst_h, dst_w), dtype="uint8")
     dst_transform = from_origin(x0 + col0 * res, y0 - row0 * res, res, res)
     reproject(src, dst, src_transform=src_transform, src_crs=crs, dst_transform=dst_transform,

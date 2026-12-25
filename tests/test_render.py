@@ -35,6 +35,14 @@ def main() -> int:
     a = overview.tile_alpha(rgb, mask, False, "alpha")
     check(a.tolist() == [[255, 255], [0, 255]], "alpha or nodata: GDAL's mask as is, black kept")
 
+    import rasterio
+    tr = [0.5, 0.1, 100.0, 0.2, -0.4, 50.0]  # rotated, unequal pixel sizes
+    full = rasterio.Affine(*tr)
+    small = overview.downsampled_transform(tr, (400, 300), 100, 50)  # 3x across, 8x down
+    ok = all(np.allclose(small * (col, row), full * (col * 3, row * 8)) for col, row in [(0, 0), (100, 0), (0, 50),
+                                                                                       (100, 50), (37, 11)])
+    check(ok, "a downsampled transform puts each pixel corner where the full-resolution one is")
+
     m = np.zeros((9, 9), bool)
     m[4, 4] = True
     d = thumbnail.dilate(m, 2)
