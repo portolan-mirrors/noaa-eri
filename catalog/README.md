@@ -109,6 +109,10 @@ FROM read_parquet('https://data.source.coop/portolan-mirrors/noaa-eri/2024/hurri
 GROUP BY 1 ORDER BY 1;
 ```
 
+Run against the published index on 2026-12-25, it returned 20 flights, from `20240927a_RGB` (416
+tiles, 0.21 TB) to `20241008a_RGB` (1,250 tiles, 0.32 TB), 9,576 tiles in all, as the events table
+above lists.
+
 Each event's index is at `<year>/<event-id>/items.parquet` under
 `https://data.source.coop/portolan-mirrors/noaa-eri/`. The [agent guide](AGENTS.md) shows how to query
 every event at once and how to open a tile.
