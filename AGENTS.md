@@ -119,10 +119,12 @@ the tree from the published indexes, and then `git status --untracked-files=all 
 `sync/state.json`) and is uploaded by `tools/publish_state.py` in the state job,
 only after the publish and the commit succeeded. A failure anywhere before that leaves the old
 state, so the next scheduled run redoes the work. A run's pending mark is also a claim on the
-catalog: until its state job finishes, or for 6 hours, no other run may publish. To retry at once,
-rerun the failed jobs of that run (same run id, so its claim is its own); a new run started by
-hand within the 6 hours is refused. If that run is dead, `tools/publish_state.py --take-over`
-releases its claim from a by-hand publish. To remove an event
+catalog: until its state job finishes, no other run may publish. A workflow run's claim lapses
+after 6 hours (GitHub stops the job after 330 minutes); a by-hand claim never lapses. To retry at
+once, rerun the failed jobs of that run (same run id, so its claim is its own); a new run within
+the 6 hours is refused. To take over a dead run's claim, publish by hand (below) with
+`--take-over` added to the `--mark-pending` command: the claim then belongs to your by-hand run,
+and the rest of the sequence completes it. To remove an event
 NOAA has taken down, set `"exclude": true` for it in `tools/events.json` and delete its directory in
 a pull request. Never edit the
 state files by hand. To make the next run redo some work, start it by hand with `force`. Never delete

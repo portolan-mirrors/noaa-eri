@@ -45,6 +45,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import time
 import uuid
@@ -118,7 +119,8 @@ def main() -> int:
         # its full upload may clear pending. "progress": saved probe work,
         # which no full upload can clear without a publish of its own.
         manifest = {"pending": True, "claim": "publish" if mode == "mark" else "progress",
-                    "claimed_at": int(time.time()), "events": sorted(events)}
+                    "claimed_at": int(time.time()), "claimed_by": "workflow" if in_workflow() else "hand",
+                    "events": sorted(events)}
     manifest.update(seq=seq, run=run, rev=(live.get("rev") or 0) + 1,
                     generation=live.get("generation") or uuid.uuid4().hex, files=files)
     put_json(client, bucket, key, manifest, etag)
@@ -126,9 +128,15 @@ def main() -> int:
     return 0
 
 
-# A publish claim older than this is abandoned (the sync job's timeout is
-# 330 minutes), and another run may take over.
+# A workflow run's publish claim older than this is abandoned: GitHub stops
+# the sync job after 330 minutes, so its publish.py cannot still be writing.
+# A by-hand claim has no such bound and never expires: only --take-over
+# (a maintainer who knows that publish stopped) replaces it.
 CLAIM_SECONDS = 6 * 3600
+
+
+def in_workflow() -> bool:
+    return os.environ.get("GITHUB_ACTIONS") == "true"
 
 
 def refused(live: dict, base: dict, seq: int, run: str, mode: str, take_over: bool, now: float) -> str | None:
@@ -141,8 +149,9 @@ def refused(live: dict, base: dict, seq: int, run: str, mode: str, take_over: bo
     - mark, progress: a retry of this run's own write, or exactly the
       manifest the run started from (number, id, generation and revision,
       which every write bumps), so nothing replaced it meanwhile. And no
-      other run's publish claim may be live (younger than CLAIM_SECONDS),
-      unless --take-over: that run may still be writing the catalog. A
+      other run's publish claim may be live (a workflow claim younger than
+      CLAIM_SECONDS, or any by-hand claim), unless --take-over: that run may
+      still be writing the catalog. A
       rerun attempt of the same workflow run has the same id, so it may
       reclaim its own run's claim."""
     who = f"run {live.get('run')} #{live.get('seq')} rev {live.get('rev')}"
@@ -156,10 +165,14 @@ def refused(live: dict, base: dict, seq: int, run: str, mode: str, take_over: bo
     key = ("seq", "run", "generation", "rev")
     if tuple(live.get(k) for k in key) != tuple(base.get(k) for k in key):
         return f"the live state is {who}; this run ({run} #{seq}) started from rev {base.get('rev')}"
-    if (live.get("pending") and live.get("claim") == "publish" and live.get("run") != run and not take_over
-            and now - (live.get("claimed_at") or 0) < CLAIM_SECONDS):
-        return (f"{who} claimed a publish {int((now - live['claimed_at']) / 60)} min ago and may still be "
-                "writing the catalog; wait for it, or pass --take-over if it is dead")
+    if live.get("pending") and live.get("claim") == "publish" and live.get("run") != run and not take_over:
+        age = now - (live.get("claimed_at") or 0)
+        if live.get("claimed_by") != "workflow":
+            return (f"{who} holds a by-hand publish claim ({int(age / 60)} min old), which never expires; "
+                    "if that publish has stopped, pass --take-over")
+        if age < CLAIM_SECONDS:
+            return (f"{who} claimed a publish {int(age / 60)} min ago and may still be writing the catalog; "
+                    "wait for it, or pass --take-over if it is dead")
     return None
 
 

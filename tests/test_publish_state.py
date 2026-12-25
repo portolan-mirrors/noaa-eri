@@ -166,6 +166,10 @@ def main() -> int:
         m = manifest(s3)
         m["claimed_at"] -= 7 * 3600
         s3.objects[KEY] = json.dumps(m).encode()
+        late = Run(tmp, "late", s3, base_of(m), 3, "rl")
+        check(late("--progress-only") != 0, "a by-hand claim never lapses, however old")
+        m["claimed_by"] = "workflow"
+        s3.objects[KEY] = json.dumps(m).encode()
         c = Run(tmp, "c2", s3, base_of(m), 3, "rc")
         c.mod.OUT["events.json"].unlink()
         check(c("--progress-only") == 0 and manifest(s3)["events"] == ["b_event"] and manifest(s3)["pending"]
@@ -173,11 +177,19 @@ def main() -> int:
               and manifest(s3)["files"]["listing.parquet"] == base_files(m)
               and manifest(s3)["files"]["probe.parquet"].startswith("runs/3-rc-"),
               "after the claim expires, a progress upload keeps the events and the other files")
-        check(c() != 0, "a progress state is no publish claim: its run cannot clear pending with a full upload")
-        # The pending state of a progress upload changes the revision, so a
-        # run that read the earlier (completed) manifest is refused.
-        stale = Run(tmp, "stale", s3, base_of(m), 4, "rs")
-        check(stale("--mark-pending") != 0, "a run whose base revision is stale is refused")
+        c.mod.OUT["events.json"].write_text("[]")
+        before = dict(s3.objects)
+        check(c() != 0 and s3.objects == before,
+              "a progress state is no publish claim: its run cannot clear pending with a full upload")
+        # A pending manifest and the completed one after it differ only in
+        # revision: a run that started from the pending one is refused.
+        pend = manifest(s3)
+        done = dict(pend, pending=False, claim=None, rev=pend["rev"] + 1)
+        s3.objects[KEY] = json.dumps(done).encode()
+        before = dict(s3.objects)
+        stale = Run(tmp, "stale", s3, base_of(pend), 4, "rs")
+        check(stale("--mark-pending") != 0 and s3.objects == before,
+              "a run whose base is the same run and number at an older revision is refused")
 
         # A writer that slips in between the read and the write loses.
         d = Run(tmp, "d", s3, base_of(manifest(s3)), 4, "rd")
