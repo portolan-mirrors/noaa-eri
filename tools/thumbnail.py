@@ -169,6 +169,13 @@ def write_png(target: Path, out: np.ndarray) -> None:
         aux.unlink()
 
 
+def gate_text(cover: float) -> str:
+    """cover against MIN_COVER in pixels, which never round to a tie."""
+    total = WIDTH * HEIGHT
+    return (f"{round(cover * total):,} of {total:,} pixels ({cover:.2%}); "
+            f"gate 1 needs {math.ceil(MIN_COVER * total):,}")
+
+
 def composite(rgba: np.ndarray, base_fn) -> tuple[np.ndarray | None, float]:
     """The imagery over the basemap (base_fn(), fetched only when needed),
     on an orange halo HALO_PX wide; and the share of the frame that imagery
@@ -237,7 +244,7 @@ def render_footprints(event: str, target: Path, stamp: Path, force: bool) -> str
                      default_value=1, dtype="uint8", all_touched=True).astype(bool)
     cover = float(fill.mean())
     if cover < MIN_COVER:
-        return f"FAILED gate 1: footprints cover {cover:.2%} of the frame (< {MIN_COVER:.2%})"
+        return f"FAILED gate 1: footprints cover {gate_text(cover)}"
     out = basemap(bounds).astype("float32")
     color = np.array(FOOTPRINT_RGB, dtype="float32")[:, None]
     out[:, fill] = out[:, fill] * 0.45 + color * 0.55
@@ -273,7 +280,7 @@ def render(event: str, force: bool) -> str:
                   resampling=Resampling.bilinear)
     out, cover = composite(rgba, lambda: basemap(bounds))
     if out is None:
-        return f"FAILED gate 1: imagery and its halo cover {cover:.2%} of the frame (< {MIN_COVER:.2%})"
+        return f"FAILED gate 1: imagery and its halo cover {gate_text(cover)}"
     write_png(target, out)
     write_stamp(stamp, target, tiles_signature=meta["tiles_signature"], cover=round(cover, 4))
     return f"written, imagery and its halo cover {cover:.0%} of the frame"
