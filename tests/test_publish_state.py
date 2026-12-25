@@ -128,6 +128,17 @@ def listed(s3, name: str) -> bytes:
 
 
 def main() -> int:
+    # Claims record whether a workflow made them (GITHUB_ACTIONS): run these
+    # as by-hand runs, wherever the test runs, and restore it afterwards.
+    saved = os.environ.pop("GITHUB_ACTIONS", None)
+    try:
+        return cases()
+    finally:
+        if saved is not None:
+            os.environ["GITHUB_ACTIONS"] = saved
+
+
+def cases() -> int:
     with tempfile.TemporaryDirectory() as t:
         tmp, s3 = Path(t), FakeS3()
         first = Run(tmp, "a", s3, {}, 1, "ra")
@@ -166,6 +177,7 @@ def main() -> int:
         m = manifest(s3)
         m["claimed_at"] -= 7 * 3600
         s3.objects[KEY] = json.dumps(m).encode()
+        check(m["claimed_by"] == "hand", "a claim made outside GitHub Actions is a by-hand claim")
         late = Run(tmp, "late", s3, base_of(m), 3, "rl")
         check(late("--progress-only") != 0, "a by-hand claim never lapses, however old")
         m["claimed_by"] = "workflow"
@@ -211,6 +223,13 @@ def main() -> int:
         check(old("--progress-only") != 0 and s3.objects == before,
               "an old job that started from no state is refused too (no --init)")
 
+    with tempfile.TemporaryDirectory() as t:
+        tmp, s3 = Path(t), FakeS3()
+        os.environ["GITHUB_ACTIONS"] = "true"
+        wf = Run(tmp, "wf", s3, {}, 1, "123")
+        wf("--mark-pending", "--init")
+        os.environ.pop("GITHUB_ACTIONS")
+        check(manifest(s3)["claimed_by"] == "workflow", "a claim made in GitHub Actions is a workflow claim")
     with tempfile.TemporaryDirectory() as t:
         tmp, s3 = Path(t), FakeS3()
         s3.objects[KEY] = json.dumps({"seq": 7, "run": "r7", "generation": "g", "rev": 9, "pending": True,
