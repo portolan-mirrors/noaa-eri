@@ -22,10 +22,12 @@ with nothing new in NOAA's bucket:
   last, then pending.json set to not pending.
 
 pending.json also holds the sequence number and id of the run that last
-wrote the state. A run whose number is lower, or equal with another id (a
-rerun of an older run's job), uploads nothing and fails, so it cannot roll
-back a newer run's state or pending flag. Never delete pending.json: it
-holds the order.
+wrote the state, and every write of it is conditional on the version read.
+A pending mark or progress upload must find the state its run started
+from; the full upload must find its own run's pending mark. Anything else
+(an older job rerun, a twin run, a by-hand publish meanwhile) uploads
+nothing and fails, so no run rolls back another's state or pending flag.
+Never delete pending.json: it holds the order.
 
 tools/sync.py writes the last two and compares the next run with all three.
 Run this only after tools/publish.py --confirm succeeded: the state must
@@ -77,43 +79,57 @@ def main() -> int:
         return 0
     client = publish.s3_client(publish.aws_session(config), config)
     key = f"{prefix}/sync/pending.json"
-    live = get_json(client, bucket, key)
+    live, etag = get_json(client, bucket, key)
     if not live and object_exists(client, bucket, f"{prefix}/sync/listing.parquet"):
-        # The sequence lives in pending.json: without it, an old job could
+        # The order lives in pending.json: without it, an old job could
         # pass for a new one. Never delete it.
-        sys.exit("sync/pending.json is missing while sync/listing.parquet exists; restore pending.json "
-                 "(or delete the whole sync/ state) before uploading")
+        sys.exit("sync/pending.json is missing while sync/listing.parquet exists; restore it before "
+                 "uploading")
     seq, run = identity(live)
-    if superseded(live, seq, run):
-        # A newer run (or another run with the same number) wrote the state
-        # since this run started: uploading would roll it back.
-        sys.exit(f"superseded: the live state is run {live.get('run')} #{live.get('seq')}, this is run {run} "
-                 f"#{seq}; nothing uploaded")
-    if args.mark_pending or args.progress_only:
+    full = not (args.mark_pending or args.progress_only)
+    why = refused(live, seq, run, full)
+    if why:
+        sys.exit(f"{why}; nothing uploaded")
+    if not full:
         # Pending first: a failure after it errs towards one more rebuild.
         # Keep the events of any live pending flag: a publish not yet
         # committed may have added some.
         events = set(live.get("events", [])) if live.get("pending") else set()
         if args.mark_pending and OUT["events.json"].exists():
             events |= set(json.loads(OUT["events.json"].read_text()))
-        put_json(client, bucket, key, {"pending": True, "seq": seq, "run": run, "events": sorted(events)})
+        put_json(client, bucket, key, {"pending": True, "seq": seq, "run": run, "events": sorted(events)}, etag)
     # The listing last: sync.py diffs against it, so a run that dies midway
     # leaves the old listing and the next run redoes the work.
     for name in names:
         kind = "application/json" if name.endswith(".json") else "application/vnd.apache.parquet"
         client.upload_file(str(OUT[name]), bucket, f"{prefix}/sync/{name}", ExtraArgs={"ContentType": kind})
-    if not (args.mark_pending or args.progress_only):
-        if superseded(get_json(client, bucket, key), seq, run):
-            sys.exit("a newer run marked the state pending meanwhile: left pending, so the next run rebuilds")
-        put_json(client, bucket, key, {"pending": False, "seq": seq, "run": run, "events": []})
+    if full:
+        live, etag = get_json(client, bucket, key)
+        why = refused(live, seq, run, full)
+        if why:
+            sys.exit(f"{why}: pending left set, so the next run rebuilds")
+        put_json(client, bucket, key, {"pending": False, "seq": seq, "run": run, "events": []}, etag)
     print("uploaded the sync state")
     return 0
 
 
-def superseded(live: dict, seq: int, run: str) -> bool:
-    """True when the live state is newer than this run, or is another run's
-    with the same number (two runs that started from the same state)."""
-    return live.get("seq", 0) > seq or (live.get("seq", 0) == seq and live.get("run") not in (None, run))
+def refused(live: dict, seq: int, run: str, full: bool) -> str | None:
+    """Why this run may not write the state, or None.
+
+    The full upload (after the commit) must find its own pending flag, as
+    its --mark-pending left it. A pending mark or a progress upload must
+    find the state it started from (number seq - 1), or its own earlier
+    write (a retry). Anything else is a newer or an unrelated run's state,
+    which this run would roll back; that includes a state reset behind an
+    old job's back."""
+    own = live.get("seq") == seq and live.get("run") == run
+    if full:
+        return None if own and live.get("pending") else (
+            f"the live state is run {live.get('run')} #{live.get('seq')}, not this run's pending mark "
+            f"({run} #{seq})")
+    if own or live.get("seq", 0) == seq - 1:
+        return None
+    return f"the live state is run {live.get('run')} #{live.get('seq')}; this run ({run} #{seq}) started from #{seq - 1}"
 
 
 def identity(live: dict) -> tuple[int, str]:
@@ -140,16 +156,28 @@ def object_exists(client, bucket: str, key: str) -> bool:
         raise
 
 
-def get_json(client, bucket: str, key: str) -> dict:
+def get_json(client, bucket: str, key: str) -> tuple[dict, str | None]:
+    """The document and its ETag, or ({}, None) when there is none."""
     try:
-        return json.loads(client.get_object(Bucket=bucket, Key=key)["Body"].read())
+        resp = client.get_object(Bucket=bucket, Key=key)
     except client.exceptions.NoSuchKey:
-        return {}
+        return {}, None
+    return json.loads(resp["Body"].read()), resp["ETag"]
 
 
-def put_json(client, bucket: str, key: str, doc: dict) -> None:
-    client.put_object(Bucket=bucket, Key=key, Body=(json.dumps(doc) + "\n").encode(),
-                      ContentType="application/json")
+def put_json(client, bucket: str, key: str, doc: dict, etag: str | None) -> None:
+    """Write doc only if the object is still the version read (etag), or
+    still absent: a writer that slipped in between makes this fail (HTTP
+    412) instead of being overwritten. Both data.source.coop and S3 honour
+    the condition."""
+    cond = {"IfMatch": etag} if etag else {"IfNoneMatch": "*"}
+    try:
+        client.put_object(Bucket=bucket, Key=key, Body=(json.dumps(doc) + "\n").encode(),
+                          ContentType="application/json", **cond)
+    except Exception as exc:  # noqa: BLE001 - botocore ClientError
+        if getattr(exc, "response", {}).get("Error", {}).get("Code") == "PreconditionFailed":
+            sys.exit("another run wrote sync/pending.json meanwhile; nothing more uploaded")
+        raise
 
 
 if __name__ == "__main__":

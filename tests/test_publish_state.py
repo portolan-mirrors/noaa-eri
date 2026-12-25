@@ -37,13 +37,24 @@ class FakeS3:
     def __init__(self):
         self.objects: dict[str, bytes] = {}
 
+    @staticmethod
+    def etag(body: bytes) -> str:
+        import hashlib
+        return '"' + hashlib.md5(body).hexdigest() + '"'
+
     def get_object(self, Bucket, Key):  # noqa: N803
         if Key not in self.objects:
             raise NoSuchKey(Key)
         body = self.objects[Key]
-        return {"Body": type("B", (), {"read": lambda self: body})()}
+        return {"Body": type("B", (), {"read": lambda self: body})(), "ETag": self.etag(body)}
 
-    def put_object(self, Bucket, Key, Body, ContentType):  # noqa: N803
+    def put_object(self, Bucket, Key, Body, ContentType, IfMatch=None, IfNoneMatch=None):  # noqa: N803
+        current = self.objects.get(Key)
+        if (IfNoneMatch == "*" and current is not None) or (
+                IfMatch is not None and (current is None or self.etag(current) != IfMatch)):
+            exc = Exception("412")
+            exc.response = {"Error": {"Code": "PreconditionFailed"}}
+            raise exc
         self.objects[Key] = Body
 
     def upload_file(self, Filename, Bucket, Key, ExtraArgs):  # noqa: N803
@@ -118,6 +129,21 @@ def main() -> int:
         check(code != 0 and s3.objects == before, "an older run's state job fails and uploads nothing")
         code = run(old, "--progress-only")
         check(code != 0 and s3.objects == before, "an older progress-only job fails and uploads nothing")
+        # A writer that slips in between the read and the write loses.
+        real_get = s3.get_object
+
+        def racing_get(Bucket, Key):  # noqa: N803
+            resp = real_get(Bucket, Key)
+            s3.objects[Key] = json.dumps({"pending": True, "seq": 2, "run": "r2", "events": ["x"]}).encode()
+            return resp
+        s3.get_object = racing_get
+        twin0 = load(Path(tmp) / "twin0", s3)
+        twin0.SEQ_FILE.write_text("2\n")
+        twin0.RUN_FILE.write_text("r2\n")
+        code = run(twin0, "--mark-pending")
+        s3.get_object = real_get
+        check(code != 0 and pending(s3)["events"] == ["x"], "a write raced by another writer fails (conditional put)")
+        s3.objects = dict(before)
         twin = load(Path(tmp) / "twin", s3)
         twin.SEQ_FILE.write_text("2\n")
         twin.RUN_FILE.write_text("r2b\n")
@@ -130,9 +156,16 @@ def main() -> int:
         run(prog, "--progress-only")
         check(pending(s3) == {"pending": True, "seq": 3, "run": "r3", "events": ["2026_New"]},
               "a newer progress-only upload keeps the live flag's events")
+        s3.objects["p/sync/listing.parquet"] = b"live"
         del s3.objects["p/sync/pending.json"]
-        code = run(prog)
-        check(code != 0, "a missing pending.json beside a live listing stops every upload")
+        before = dict(s3.objects)
+        code = run(prog, "--progress-only")
+        check(code != 0 and s3.objects == before, "a missing pending.json beside a live listing stops every upload")
+        # A reset state (pending.json and listing gone) does not let an old job in.
+        del s3.objects["p/sync/listing.parquet"]
+        before = dict(s3.objects)
+        code = run(old)
+        check(code != 0 and s3.objects == before, "after a reset, an old run's full upload is refused")
     with tempfile.TemporaryDirectory() as tmp:
         mod = load(Path(tmp), FakeS3())
         check(not mod.SEQ_FILE.exists(), "no sequence file before a by-hand publish")
