@@ -79,8 +79,10 @@ them again to resume. All 20.13 TB take many runs from one machine: for a first 
 `backfill.yml`, which runs `probe.py` or `hash_assets.py` over 32 shards on GitHub-hosted runners,
 and download its artifacts into `work/probe/` or `work/checksums/`. A build with tiles left unhashed
 publishes them without `file:checksum`. To check the tracked files against the published catalog
-without the work data, run `python tools/assemble.py --from-published`, which downloads each
-event's published `items.parquet`, and then `git status catalog/`.
+without the work data, run `python tools/assemble.py --from-published --strict`, which checks the
+published root's events and every published collection.json against the committed ones and rebuilds
+the tree from the published indexes, and then `git status --untracked-files=all catalog/`. Without
+`--strict` (as CI runs on pull requests) it checks only that each publication is whole.
 
 ### Decisions
 
@@ -110,8 +112,9 @@ event's published `items.parquet`, and then `git status catalog/`.
 `tools/sync.py`. The state is in the bucket under `sync/` (`listing.parquet`, `probe.parquet`,
 `checksums.parquet`) and is uploaded by `tools/publish_state.py` only after the catalog publish
 succeeded. If only the commit job failed, rerun that job from the run page. If the sync job failed
-at the publish, the published-query probe or the state upload, rerun the failed jobs: the rerun
-publishes again (unchanged files are skipped), then advances the state and commits. Never edit the
+at the publish, the published-query probe or the state upload, start the workflow by hand with
+`force` set: a forced run rebuilds and publishes again (unchanged files are skipped), then advances
+the state and commits, even when part of the state was already uploaded. Never edit the
 state files by hand; delete one to make the next run redo its work.
 
 ### Publishing by hand
@@ -120,8 +123,11 @@ After a full rebuild, write the sync state from the same `work/`, then publish t
 only then the state:
 
 ```bash
-.venv/bin/python tools/sync.py --compact-state-only   # work/sync/ from this build's work/
-eval "$(~/.cargo/bin/source-coop creds --format env)"
-env -u AWS_PROFILE .venv/bin/python tools/publish.py --via-proxy --confirm
-env -u AWS_PROFILE .venv/bin/python tools/publish_state.py --via-proxy --confirm   # after the catalog
+(
+  set -euo pipefail   # a failed step stops the rest: never upload state for an unpublished catalog
+  .venv/bin/python tools/sync.py --compact-state-only   # work/sync/ from this build's work/
+  eval "$(~/.cargo/bin/source-coop creds --format env)"
+  env -u AWS_PROFILE .venv/bin/python tools/publish.py --via-proxy --confirm
+  env -u AWS_PROFILE .venv/bin/python tools/publish_state.py --via-proxy --confirm
+)
 ```

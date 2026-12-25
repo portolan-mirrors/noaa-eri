@@ -219,7 +219,7 @@ def main() -> int:
     # its tiles signature changes (bump RENDERER there to redraw them all).
     run("overview.py", "--skip-published")
     run("thumbnail.py", ok=(0, 2))  # 2: a failed coverage gate keeps the old image, or none
-    run("assemble.py", "--fill-from-published", "--strict")
+    run("assemble.py", "--fill-from-published")
     compact_state(con)
     report["unprobed_after"], report["unhashed_after"] = backlog(con)
     DIFF.write_text(json.dumps(report, indent=1) + "\n")

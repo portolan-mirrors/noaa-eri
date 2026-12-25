@@ -240,7 +240,7 @@
    "href": "./overview.tif",
    "type": "image/tiff; application=geotiff; profile=cloud-optimized",
    "title": "Overview mosaic (RGBA COG, WGS 84)",
-   "description": "Every map-projected tile of the event, read from the tiles' internal overviews and mosaicked at 0.008533 degree (2048 x 888 pixels), latest flight on top. A browsing aid, not for measurement: use the tiles.",
+   "description": "Every map-projected tile of the event, read from the tiles' internal overviews and mosaicked at 0.008533 degree (2048 x 888 pixels), stacked by item id: every date here is NOAA's January 1 placeholder, so the order says nothing about which flight is newer. A browsing aid, not for measurement: use the tiles.",
    "roles": [
     "visual",
     "overview"

@@ -34,6 +34,7 @@ import math
 import shutil
 import subprocess
 import sys
+import urllib.error
 import urllib.request
 from collections import defaultdict
 from datetime import datetime, timezone
@@ -233,21 +234,38 @@ def published_assets(remote: dict | None) -> dict:
     return (remote or {}).get("assets", {})
 
 
+def overview_description(res: float, width: int, height: int, placeholder: bool) -> str:
+    order = ("stacked by item id: every date here is NOAA's January 1 placeholder, so the order says nothing "
+             "about which flight is newer" if placeholder else "latest flight on top")
+    return (f"Every map-projected tile of the event, read from the tiles' internal overviews and mosaicked at "
+            f"{res:.6f} degree ({width} x {height} pixels), {order}. A browsing aid, not for measurement: use "
+            "the tiles.")
+
+
+def described(asset: dict | None, placeholder: bool) -> dict | None:
+    """A reused overview asset with its description written by this code."""
+    if not asset:
+        return asset
+    h, w = asset["proj:shape"]
+    return {**asset, "description": overview_description(asset["proj:transform"][0], w, h, placeholder)}
+
+
 def overview_asset(eid: str, event_dir: Path, existing: dict | None, projected: bool,
-                   published: bool) -> dict | None:
-    """The overview asset. existing is the tracked collection.json; for an
-    event rebuilt from its publication (published), verify_publication()
-    has checked that it is the published one."""
+                   published_doc: dict | None, placeholder: bool) -> dict | None:
+    """The overview asset. existing is the tracked collection.json. For an
+    event rebuilt from its publication, published_doc is the published
+    collection.json, whose overview verify_publication() checked against
+    the published bytes: its asset is used, never the tracked one."""
     tif = OVERVIEW_DIR / f"{eid}.tif"
     meta = load_json(OVERVIEW_DIR / f"{eid}.json")
     target = event_dir / "overview.tif"
     if not projected:
         return None  # oblique photos only: nothing to show, whatever work/ holds
-    if published:
+    if published_doc is not None:
         # The published overview, never a local one, which may come from a
         # newer tile set than the published index.
         target.unlink(missing_ok=True)
-        return published_assets(existing).get("overview")
+        return described(published_assets(published_doc).get("overview"), placeholder)
     now = overview.tiles_signature(overview.load_tiles(eid))
     current = tif.exists() and meta and meta.get("tiles_signature") == now
     kept = published_assets(existing).get("overview")
@@ -266,9 +284,7 @@ def overview_asset(eid: str, event_dir: Path, existing: dict | None, projected: 
             "href": "./overview.tif",
             "type": COG_TYPE,
             "title": "Overview mosaic (RGBA COG, WGS 84)",
-            "description": (f"Every map-projected tile of the event, read from the tiles' internal overviews and "
-                            f"mosaicked at {res:.6f} degree ({meta['width']} x {meta['height']} pixels), latest "
-                            "flight on top. A browsing aid, not for measurement: use the tiles."),
+            "description": overview_description(res, meta["width"], meta["height"], placeholder),
             "roles": ["visual", "overview"],
             "start_datetime": f"{meta['start'][:10]}T00:00:00Z",
             "end_datetime": f"{meta['end'][:10]}T23:59:59Z",
@@ -281,7 +297,7 @@ def overview_asset(eid: str, event_dir: Path, existing: dict | None, projected: 
         }
     # No current local overview: keep the tracked one (the sync skips
     # unchanged events) only if it was drawn from the current tiles.
-    return kept if kept_ok else None
+    return described(kept, placeholder) if kept_ok else None
 
 
 def item_assets_template(items: list[dict]) -> dict:
@@ -340,7 +356,10 @@ def thumbnail_asset(eid: str, event_dir: Path, items: list[dict], existing: dict
     return asset
 
 
-def write_collection(prefix: str, meta: dict, items: list[dict], from_published: bool) -> dict:
+def write_collection(prefix: str, meta: dict, items: list[dict], published_doc: dict | None) -> dict:
+    """published_doc: the verified published collection.json when the event
+    is rebuilt from its publication, else None."""
+    from_published = published_doc is not None
     eid = items[0]["collection"]
     year = event_year(prefix)
     rel_dir = f"{year}/{eid}"
@@ -386,7 +405,7 @@ def write_collection(prefix: str, meta: dict, items: list[dict], from_published:
             **file_fields(parquet),
         },
     }
-    ov = overview_asset(eid, event_dir, existing, projected, from_published)
+    ov = overview_asset(eid, event_dir, existing, projected, published_doc, docs_gen.placeholder_dated(items))
     if not ov:
         (event_dir / "overview.tif").unlink(missing_ok=True)
     if ov:
@@ -522,7 +541,7 @@ def published_json(rel: str) -> dict:
         return json.load(r)
 
 
-def verify_publication(eid: str, year: str, strict: bool) -> Path:
+def verify_publication(eid: str, year: str, strict: bool) -> tuple[Path, dict]:
     """Check an event's publication before anything under catalog/ is
     written; return its staged index.
 
@@ -532,9 +551,11 @@ def verify_publication(eid: str, year: str, strict: bool) -> Path:
     have the checksums the published collection.json records (publish.py
     uploads files one by one, so a failed publish can leave a mix).
 
-    strict (main and the sync): the published collection.json also equals
-    the committed one. A pull request that edits metadata differs from the
-    publication by design, so CI on pull requests leaves this out."""
+    strict (the weekly drift check): the published collection.json also
+    equals the committed one. A pull request or a merged change that edits
+    metadata differs from the publication by design, so CI and the sync
+    leave this out; they rebuild the metadata over the verified published
+    data. Returns the staged index and the published collection.json."""
     rel = f"{year}/{eid}"
     event_dir = CATALOG / year / eid
 
@@ -565,13 +586,20 @@ def verify_publication(eid: str, year: str, strict: bool) -> Path:
     own = tracked.get("assets", {}).get("thumbnail")
     if own and file_fields(tracked_files[1])["file:checksum"] != own.get("file:checksum"):
         fail("the committed thumbnail.png does not match the committed collection.json")
-    return stage / "items.parquet"
+    return stage / "items.parquet", published
 
 
 def published_inventory() -> set[str]:
-    """year/event-id of every collection the published root and year catalogs link."""
+    """year/event-id of every collection the published root and year catalogs
+    link; empty before the first publish."""
     out = set()
-    for link in published_json("catalog.json").get("links", []):
+    try:
+        root = published_json("catalog.json")
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            return out
+        raise
+    for link in root.get("links", []):
         if link.get("rel") != "child":
             continue
         year = link["href"].strip("./").split("/")[0]
@@ -579,6 +607,11 @@ def published_inventory() -> set[str]:
             if c.get("rel") == "child":
                 out.add(f"{year}/{c['href'].strip('./').split('/')[0]}")
     return out
+
+
+def event_year_of(items_path: Path) -> str:
+    """The year folder of a work/items file (the id ends with the year)."""
+    return items_path.stem[-4:]
 
 
 def adopt_published(eid: str, year: str, staged: Path) -> Path:
@@ -617,9 +650,9 @@ def main() -> int:
     for path in sorted(CATALOG.glob("[0-9][0-9][0-9][0-9]/*/collection.json")):
         c = json.loads(path.read_text())
         tracked[c["id"]] = (c["eri:prefix"], path.parent.parent.name)
-    # (prefix, items file, published): published sources keep the downloaded
-    # file as the mirror and are not rewritten.
-    sources: list[tuple[str, Path, bool]] = []
+    # (prefix, items file, published collection.json or None): published
+    # sources keep the downloaded file as the mirror and are not rewritten.
+    sources: list[tuple[str, Path, dict | None]] = []
     fallback: list[str] = []
     if args.from_published:
         fallback = list(tracked)
@@ -629,26 +662,36 @@ def main() -> int:
             if wanted and path.stem not in wanted:
                 continue
             first = duckdb.sql(f"select \"eri:event\" from '{path}' limit 1").fetchall()[0][0]
-            sources.append((first, path, False))
+            sources.append((first, path, None))
         if args.fill_from_published:
             local = {p.stem for p in ITEMS_DIR.glob("*.parquet")}
             fallback = [eid for eid in tracked if eid not in local]
     # Every publication is checked before any event is written.
+    committed_set = {f"{year}/{eid}" for eid, (_prefix, year) in tracked.items()}
     if args.from_published and args.strict:
-        committed_set = {f"{year}/{eid}" for eid, (_prefix, year) in tracked.items()}
         live = published_inventory()
         if live != committed_set:
             sys.exit("the published catalog and git list different events: published only: "
                      f"{sorted(live - committed_set) or 'none'}; committed only: {sorted(committed_set - live) or 'none'}")
-    staged = {eid: verify_publication(eid, tracked[eid][1], args.strict) for eid in fallback}
-    sources += [(tracked[eid][0], adopt_published(eid, tracked[eid][1], staged[eid]), True) for eid in fallback]
+    if args.fill_from_published:
+        # Every published event must survive this build: rebuilt from
+        # work/items or from its publication. One published by an earlier
+        # sync whose commit failed is in neither, and would be dropped.
+        local = {f"{event_year_of(p)}/{p.stem}" for p in ITEMS_DIR.glob("*.parquet")}
+        lost = published_inventory() - committed_set - local
+        if lost:
+            sys.exit(f"published events with no commit and no local items: {sorted(lost)}; "
+                     "commit them (rerun the failed commit job) before syncing again")
+    checked = {eid: verify_publication(eid, tracked[eid][1], args.strict) for eid in fallback}
+    sources += [(tracked[eid][0], adopt_published(eid, tracked[eid][1], checked[eid][0]), checked[eid][1])
+                for eid in fallback]
     if not sources:
         sys.exit("nothing to assemble")
     for prefix, path, published in sources:
         items = read_items_parquet(path)
         doc = write_collection(prefix, events.get(prefix, {}), items, published)
         print(f"{doc['id']}: {len(items):,} items, grid {doc['eri:grid']}"
-              f"{' (from the published index)' if published else ''}", flush=True)
+              f"{' (from the published index)' if published is not None else ''}", flush=True)
     write_years_and_root(events)
     (WORK / "assemble.done").parent.mkdir(parents=True, exist_ok=True)
     return 0
