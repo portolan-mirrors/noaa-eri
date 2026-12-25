@@ -5,11 +5,11 @@ keys, catalog-wide quirks and how to open a tile.
 
 Index: `https://data.source.coop/portolan-mirrors/noaa-eri/2019/hurricane-barry-2019/items.parquet` (NOAA folder `s3://noaa-eri-pds/2019_Hurricane_Barry/`).
 
-## Flights (`"eri:flight"`) and their dates
+## Flights (`"eri:flight"`): dates and bounding box (west, south, east, north)
 
-- `20190716a_RGB`: 2019-07-16
-- `20190717a_RGB`: 2019-07-17
-- `20190719a_RGB`: 2019-07-19
+- `20190716a_RGB`: 2019-07-16; bbox -93.850, 29.175, -90.625, 30.125
+- `20190717a_RGB`: 2019-07-17; bbox -90.050, 28.875, -89.025, 29.875
+- `20190719a_RGB`: 2019-07-19; bbox -90.250, 29.050, -88.800, 30.275
 
 ## Pixel CRS of the tiles
 

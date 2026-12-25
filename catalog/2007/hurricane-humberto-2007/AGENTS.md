@@ -5,14 +5,14 @@ keys, catalog-wide quirks and how to open a tile.
 
 Index: `https://data.source.coop/portolan-mirrors/noaa-eri/2007/hurricane-humberto-2007/items.parquet` (NOAA folder `s3://noaa-eri-pds/2007_Hurricane_Humberto/`).
 
-## Flights (`"eri:flight"`) and their dates
+## Flights (`"eri:flight"`): dates and bounding box (west, south, east, north)
 
-- `HUMBERTO25850113_1_1`: 2007-09-15
-- `HUMBERTO25850113_1_2`: 2007-09-15
-- `HUMBERTO25850113_1_3`: 2007-09-15
-- `HUMBERTO25948782_2_1`: 2007-09-16
-- `HUMBERTO25948782_2_2`: 2007-09-16
-- `HUMBERTO25948782_2_3`: 2007-09-16
+- `HUMBERTO25850113_1_1`: 2007-09-15; bbox -94.700, 29.426, -93.866, 30.114
+- `HUMBERTO25850113_1_2`: 2007-09-15; bbox -94.138, 29.657, -93.827, 30.129
+- `HUMBERTO25850113_1_3`: 2007-09-15; bbox -94.103, 29.670, -93.808, 30.140
+- `HUMBERTO25948782_2_1`: 2007-09-16; bbox -95.275, 29.437, -93.877, 29.795
+- `HUMBERTO25948782_2_2`: 2007-09-16; bbox -94.079, 29.694, -93.776, 30.157
+- `HUMBERTO25948782_2_3`: 2007-09-16; bbox -94.043, 29.709, -93.752, 30.173
 
 ## Pixel CRS of the tiles
 

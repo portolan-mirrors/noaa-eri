@@ -5,9 +5,9 @@ keys, catalog-wide quirks and how to open a tile.
 
 Index: `https://data.source.coop/portolan-mirrors/noaa-eri/2020/nashville-tornado-2020/items.parquet` (NOAA folder `s3://noaa-eri-pds/2020_Nashville_Tornado/`).
 
-## Flights (`"eri:flight"`) and their dates
+## Flights (`"eri:flight"`): dates and bounding box (west, south, east, north)
 
-- `20200307a_RGB`: 2020-03-07
+- `20200307a_RGB`: 2020-03-07; bbox -87.025, 36.100, -85.425, 36.225
 
 ## Pixel CRS of the tiles
 

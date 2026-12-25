@@ -2,12 +2,16 @@
 
 [Open in data browser](https://browser.portolan-sdi.org/#/external/data.source.coop/portolan-mirrors/noaa-eri/2022/hurricane-ian-2022/collection.json) · [Source repository](https://github.com/portolan-mirrors/noaa-eri) · [Report a problem](https://github.com/portolan-mirrors/noaa-eri/issues) · [Hosting repository](https://source.coop/portolan-mirrors/noaa-eri)
 
-Imagery NOAA's National Geodetic Survey flew after Hurricane Ian (2022) to support emergency response. NOAA's viewer page for the event says: "This imagery was acquired by the NOAA Remote Sensing Division to support NOAA homeland security and emergency response requirements."
+Imagery NOAA's National Geodetic Survey flew after Hurricane Ian (2022) to support emergency response.
 
 This collection holds 13,737 tiles (1.16 TB) from 13 flights on
 5 days from 2022-09-29 to 2022-10-03, within longitude -83.013 to -78.462
 and latitude 24.500 to 33.963. Each item is one tile; its asset links the GeoTIFF in place in
 NOAA's bucket. Nothing is copied. Read the [agent guide](AGENTS.md) before querying.
+
+## Where
+
+In the United States of America: Florida (United States of America) 7,080; South Carolina (United States of America) 2,301; North Carolina (United States of America) 54; Georgia (United States of America) 23; off the 1:10m coastline 4,279.
 
 ## Flights
 
@@ -27,30 +31,16 @@ NOAA's bucket. Nothing is copied. Read the [agent guide](AGENTS.md) before query
 | [20221002d_RGB](https://browser.portolan-sdi.org/#/external/data.source.coop/portolan-mirrors/noaa-eri/2022/hurricane-ian-2022/20221002d-rgb/catalog.json) | 2022-10-02 | 832 | 68.3 GB | lzw | 832 | 23 cm | EPSG:4326 |
 | [20221003a_RGB](https://browser.portolan-sdi.org/#/external/data.source.coop/portolan-mirrors/noaa-eri/2022/hurricane-ian-2022/20221003a-rgb/catalog.json) | 2022-10-03 | 169 | 12.7 GB | lzw | 169 | 23 cm | EPSG:4326 |
 
-GSD is the ground sample distance, computed from the pixel size. CRS is the one each file declares, or the
-inferred zone for files that declare none.
-
 ## Files
 
-- `items.parquet`: the item index (stac-geoparquet), one row per tile: <https://data.source.coop/portolan-mirrors/noaa-eri/2022/hurricane-ian-2022/items.parquet>
-- `overview.tif`: an RGBA overview mosaic built from the tiles' internal overviews, for browsing only.
-- `thumbnail.png`: the overview over a basemap, framed 3:2, with an orange halo around the imagery so that thin flight lines show.
+`items.parquet`, the stac-geoparquet item index: <https://data.source.coop/portolan-mirrors/noaa-eri/2022/hurricane-ian-2022/items.parquet>. Also `overview.tif` and `thumbnail.png` (described in collection.json), for browsing only.
 
 ## Quickstart
-
-Tiles and gigabytes per flight, from the published index:
-
-```sql
-INSTALL spatial; LOAD spatial;
-SELECT "eri:flight" AS flight, count(*) AS tiles,
-       round(sum(assets.image."file:size") / 1e9, 1) AS gb
-FROM read_parquet('https://data.source.coop/portolan-mirrors/noaa-eri/2022/hurricane-ian-2022/items.parquet')
-GROUP BY 1 ORDER BY 1;
-```
 
 The tiles that cover one point, newest first, with their URLs:
 
 ```sql
+INSTALL spatial; LOAD spatial;
 SELECT id, datetime, assets.image.href AS url
 FROM read_parquet('https://data.source.coop/portolan-mirrors/noaa-eri/2022/hurricane-ian-2022/items.parquet')
 WHERE ST_Intersects(geometry, ST_Point(-81.7938, 26.6812))
@@ -58,29 +48,16 @@ ORDER BY datetime DESC;
 ```
 
 ```sql
--- claim check: the index holds 13,737 tiles
-SELECT count(*) FROM read_parquet('https://data.source.coop/portolan-mirrors/noaa-eri/2022/hurricane-ian-2022/items.parquet') HAVING count(*) <> 13737;
-```
-
-```sql
--- claim check: every tile is a cloud-optimized GeoTIFF
-SELECT id FROM read_parquet('https://data.source.coop/portolan-mirrors/noaa-eri/2022/hurricane-ian-2022/items.parquet')
-WHERE NOT "eri:cog";
+-- claim check: 13,737 tiles, 0 of them not cloud-optimized
+SELECT count(*) FROM read_parquet('https://data.source.coop/portolan-mirrors/noaa-eri/2022/hurricane-ian-2022/items.parquet')
+HAVING count(*) <> 13737 OR count(*) FILTER (WHERE NOT "eri:cog") <> 0;
 ```
 
 ## Known limitations
 
-- NOAA's viewer page states: "The data provided on this site is for informational and planning purposes only. Absolutely no accuracy or completeness guarantee is implied or intended."
-- The catalog-wide quirks (footprints are tile extents, flights overlap, CRSs differ between events)
-  are in the catalog's [AGENTS.md](../../AGENTS.md#quirks-that-produce-wrong-answers).
+- NOAA's viewer page for this event carries NOAA's accuracy disclaimer, quoted in the [catalog README](../../README.md#use-cases-and-limits).
+- Catalog-wide quirks: [AGENTS.md](../../AGENTS.md#quirks-that-produce-wrong-answers).
 
-## License
+## License and source
 
-U.S. federal government work, in the public domain in the United States. NOAA's terms on the [Registry of Open Data on AWS](https://registry.opendata.aws/noaa-eri/) say the data "are open to the public and can be used as desired". NOAA requests attribution for unaltered data and asks that no one state or imply NOAA endorsement, or present modified data as original NOAA data. The STAC `license` field is `other`, with links to those terms.
-
-## Source and provenance
-
-Produced by the NOAA National Geodetic Survey, Remote Sensing Division ([program page](https://www.ngs.noaa.gov/RSD/erp.shtml)).
-The tiles are under `s3://noaa-eri-pds/2022_Hurricane_Ian/`. NOAA's viewer for this event: <https://storms.ngs.noaa.gov/storms/ian/index.html>. This mirror's index is built from the bucket
-listing and each tile's GeoTIFF header, and cross-checked against NOAA's own stac-geoparquet index
-(`https://noaa-eri-pds.s3.amazonaws.com/noaa_eri_stac.parquet`).
+U.S. public domain ([terms](../../README.md#license)). Source: `s3://noaa-eri-pds/2022_Hurricane_Ian/`. NOAA's viewer for this event: <https://storms.ngs.noaa.gov/storms/ian/index.html>.

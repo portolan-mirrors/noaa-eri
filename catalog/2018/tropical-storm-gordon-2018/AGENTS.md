@@ -5,10 +5,10 @@ keys, catalog-wide quirks and how to open a tile.
 
 Index: `https://data.source.coop/portolan-mirrors/noaa-eri/2018/tropical-storm-gordon-2018/items.parquet` (NOAA folder `s3://noaa-eri-pds/2018_Tropical_Storm_Gordon/`).
 
-## Flights (`"eri:flight"`) and their dates
+## Flights (`"eri:flight"`): dates and bounding box (west, south, east, north)
 
-- `20180906a_RGB`: 2018-09-06
-- `20180907a_RGB`: 2018-09-07
+- `20180906a_RGB`: 2018-09-06; bbox -88.050, 29.975, -85.500, 30.425
+- `20180907a_RGB`: 2018-09-07; bbox -89.450, 30.175, -88.050, 30.450
 
 ## Pixel CRS of the tiles
 

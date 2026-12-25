@@ -57,6 +57,11 @@ def test_tile_rule() -> None:
     check(tp("2024_Hurricane_Helene/20240927a_RGB/raw/x.tif") is None, "raw frames are not tiles")
     check(tp("2024_Hurricane_Helene/20240927a_RGB/x.jpg") is None, "a JPEG is not a tile")
     check(eri_common.event_id("2024_Hurricane_Helene") == "hurricane-helene-2024", "event id")
+    import places
+    rows = [("Florida", "United States of America", 5), (places.OVER_WATER, "", 9),
+            ("Central Abaco", "The Bahamas", 3), ("Georgia", "United States of America", 2)]
+    check(places.countries(rows) == ["United States of America", "The Bahamas"],
+          "places: countries by tiles, without the off-coastline count")
     check(eri_common.href("E/f/a#1 b.tif").endswith("/E/f/a%231%20b.tif"), "hrefs percent-encode the key")
 
 

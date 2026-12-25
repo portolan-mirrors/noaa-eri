@@ -5,9 +5,9 @@ keys, catalog-wide quirks and how to open a tile.
 
 Index: `https://data.source.coop/portolan-mirrors/noaa-eri/2017/hurricane-nate-2017/items.parquet` (NOAA folder `s3://noaa-eri-pds/2017_Hurricane_Nate/`).
 
-## Flights (`"eri:flight"`) and their dates
+## Flights (`"eri:flight"`): dates and bounding box (west, south, east, north)
 
-- `20171010a_RGB`: 2017-10-10
+- `20171010a_RGB`: 2017-10-10; bbox -90.075, 29.650, -87.650, 30.425
 
 ## Pixel CRS of the tiles
 

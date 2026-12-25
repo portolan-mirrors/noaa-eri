@@ -5,9 +5,9 @@ keys, catalog-wide quirks and how to open a tile.
 
 Index: `https://data.source.coop/portolan-mirrors/noaa-eri/2025/california-fires-2025/items.parquet` (NOAA folder `s3://noaa-eri-pds/2025_California_Fires/`).
 
-## Flights (`"eri:flight"`) and their dates
+## Flights (`"eri:flight"`): dates and bounding box (west, south, east, north)
 
-- `20250128a_RGB`: 2025-01-28
+- `20250128a_RGB`: 2025-01-28; bbox -118.763, 34.012, -117.975, 34.225
 
 ## Pixel CRS of the tiles
 

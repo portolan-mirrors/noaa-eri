@@ -9,6 +9,10 @@ This collection holds 24,566 tiles (714.8 GB) from 5 flights on
 and latitude 17.662 to 48.413. Each item is one tile; its asset links the GeoTIFF in place in
 NOAA's bucket. Nothing is copied. Read the [agent guide](AGENTS.md) before querying.
 
+## Where
+
+In the United States of America, Puerto Rico, the United States Virgin Islands and British Virgin Islands: Florida (United States of America) 3,825; California (United States of America) 2,552; Texas (United States of America) 1,274; Massachusetts (United States of America) 1,123; Puerto Rico (Puerto Rico) 1,015; Washington (United States of America) 1,014; Louisiana (United States of America) 935; North Carolina (United States of America) 919; Oregon (United States of America) 822; South Carolina (United States of America) 552; New York (United States of America) 491; New Jersey (United States of America) 461; 14 more divisions 1,792; off the 1:10m coastline 7,791.
+
 ## Flights
 
 | Flight | Dates | Tiles | Size | Compression | COG | Median GSD | CRS |
@@ -19,30 +23,16 @@ NOAA's bucket. Nothing is copied. Read the [agent guide](AGENTS.md) before query
 | [GC2201b_OB_N_RGB](https://browser.portolan-sdi.org/#/external/data.source.coop/portolan-mirrors/noaa-eri/2022/pre-event-2022/gc2201b-ob-n-rgb/catalog.json) | 2022-01-01 | 548 | 13.0 GB | deflate | 548 | 28 cm | EPSG:4326 |
 | [WC2201a_OB_N_RGB](https://browser.portolan-sdi.org/#/external/data.source.coop/portolan-mirrors/noaa-eri/2022/pre-event-2022/wc2201a-ob-n-rgb/catalog.json) | 2022-01-01 | 6,254 | 214.4 GB | deflate | 6,254 | 27 cm | EPSG:4326 |
 
-GSD is the ground sample distance, computed from the pixel size. CRS is the one each file declares, or the
-inferred zone for files that declare none.
-
 ## Files
 
-- `items.parquet`: the item index (stac-geoparquet), one row per tile: <https://data.source.coop/portolan-mirrors/noaa-eri/2022/pre-event-2022/items.parquet>
-- `overview.tif`: an RGBA overview mosaic built from the tiles' internal overviews, for browsing only.
-- `thumbnail.png`: the overview over a basemap, framed 3:2, with an orange halo around the imagery so that thin flight lines show.
+`items.parquet`, the stac-geoparquet item index: <https://data.source.coop/portolan-mirrors/noaa-eri/2022/pre-event-2022/items.parquet>. Also `overview.tif` and `thumbnail.png` (described in collection.json), for browsing only.
 
 ## Quickstart
-
-Tiles and gigabytes per flight, from the published index:
-
-```sql
-INSTALL spatial; LOAD spatial;
-SELECT "eri:flight" AS flight, count(*) AS tiles,
-       round(sum(assets.image."file:size") / 1e9, 1) AS gb
-FROM read_parquet('https://data.source.coop/portolan-mirrors/noaa-eri/2022/pre-event-2022/items.parquet')
-GROUP BY 1 ORDER BY 1;
-```
 
 The tiles that cover one point, with their URLs. Every tile carries the same placeholder date, so this lists candidates by flight and does not say which is newest:
 
 ```sql
+INSTALL spatial; LOAD spatial;
 SELECT id, datetime, assets.image.href AS url
 FROM read_parquet('https://data.source.coop/portolan-mirrors/noaa-eri/2022/pre-event-2022/items.parquet')
 WHERE ST_Intersects(geometry, ST_Point(-64.5563, 17.7437))
@@ -50,29 +40,16 @@ ORDER BY "eri:flight", id;
 ```
 
 ```sql
--- claim check: the index holds 24,566 tiles
-SELECT count(*) FROM read_parquet('https://data.source.coop/portolan-mirrors/noaa-eri/2022/pre-event-2022/items.parquet') HAVING count(*) <> 24566;
-```
-
-```sql
--- claim check: every tile is a cloud-optimized GeoTIFF
-SELECT id FROM read_parquet('https://data.source.coop/portolan-mirrors/noaa-eri/2022/pre-event-2022/items.parquet')
-WHERE NOT "eri:cog";
+-- claim check: 24,566 tiles, 0 of them not cloud-optimized
+SELECT count(*) FROM read_parquet('https://data.source.coop/portolan-mirrors/noaa-eri/2022/pre-event-2022/items.parquet')
+HAVING count(*) <> 24566 OR count(*) FILTER (WHERE NOT "eri:cog") <> 0;
 ```
 
 ## Known limitations
 
 - Every tile is dated January 1. That is NOAA's placeholder date for this baseline collection, not an acquisition date.
-- The catalog-wide quirks (footprints are tile extents, flights overlap, CRSs differ between events)
-  are in the catalog's [AGENTS.md](../../AGENTS.md#quirks-that-produce-wrong-answers).
+- Catalog-wide quirks: [AGENTS.md](../../AGENTS.md#quirks-that-produce-wrong-answers).
 
-## License
+## License and source
 
-U.S. federal government work, in the public domain in the United States. NOAA's terms on the [Registry of Open Data on AWS](https://registry.opendata.aws/noaa-eri/) say the data "are open to the public and can be used as desired". NOAA requests attribution for unaltered data and asks that no one state or imply NOAA endorsement, or present modified data as original NOAA data. The STAC `license` field is `other`, with links to those terms.
-
-## Source and provenance
-
-Produced by the NOAA National Geodetic Survey, Remote Sensing Division ([program page](https://www.ngs.noaa.gov/RSD/erp.shtml)).
-The tiles are under `s3://noaa-eri-pds/2022_Pre_Event/`. NOAA's viewer index: <https://storms.ngs.noaa.gov/>. This mirror's index is built from the bucket
-listing and each tile's GeoTIFF header, and cross-checked against NOAA's own stac-geoparquet index
-(`https://noaa-eri-pds.s3.amazonaws.com/noaa_eri_stac.parquet`).
+U.S. public domain ([terms](../../README.md#license)). Source: `s3://noaa-eri-pds/2022_Pre_Event/`. NOAA's viewer index: <https://storms.ngs.noaa.gov/>.

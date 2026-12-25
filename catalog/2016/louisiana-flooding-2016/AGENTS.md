@@ -5,12 +5,12 @@ keys, catalog-wide quirks and how to open a tile.
 
 Index: `https://data.source.coop/portolan-mirrors/noaa-eri/2016/louisiana-flooding-2016/items.parquet` (NOAA folder `s3://noaa-eri-pds/2016_Louisiana_Flooding/`).
 
-## Flights (`"eri:flight"`) and their dates
+## Flights (`"eri:flight"`): dates and bounding box (west, south, east, north)
 
-- `20160814a_JpegTiles_GCS_NAD83`: 2016-08-14
-- `20160815aJpegTiles_GCS_NAD83`: 2016-08-15
-- `20160815obOblique`: 2016-08-15
-- `20160818aJpegTiles_GCS_NAD83`: 2016-08-18
+- `20160814a_JpegTiles_GCS_NAD83`: 2016-08-14; bbox -92.875, 29.650, -91.850, 30.650
+- `20160815aJpegTiles_GCS_NAD83`: 2016-08-15; bbox -91.125, 30.225, -90.225, 30.975
+- `20160815obOblique`: 2016-08-15; bbox -91.124, 30.222, -90.235, 30.954
+- `20160818aJpegTiles_GCS_NAD83`: 2016-08-18; bbox -91.150, 30.125, -90.500, 30.550
 
 ## Pixel CRS of the tiles
 

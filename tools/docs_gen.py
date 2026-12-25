@@ -14,17 +14,10 @@ from pathlib import Path
 
 import pyarrow.parquet as pq
 
+import places
 from eri_common import CATALOG, HTTPS_BASE, flight_id
-from eri_site import (BIG_DATA_GUIDE, DATA_DOCS, REGISTRY_PAGE, VIEWER_INDEX, browser_url, nav_markdown,
+from eri_site import (BIG_DATA_GUIDE, VIEWER_INDEX, browser_url, nav_markdown,
                       public_url)
-
-LICENSE_TEXT = (
-    "U.S. federal government work, in the public domain in the United States. NOAA's terms on the "
-    f"[Registry of Open Data on AWS]({REGISTRY_PAGE}) say the data \"are open to the public and can be "
-    "used as desired\". NOAA requests attribution for unaltered data and asks that no one state or imply "
-    "NOAA endorsement, or present modified data as original NOAA data. The STAC `license` field is "
-    "`other`, with links to those terms."
-)
 
 COLUMN_DOCS = {
     "type": "Always Feature.",
@@ -199,6 +192,22 @@ def collection_docs(prefix: str, title: str, meta: dict, doc: dict, items: list[
     px = round((first["bbox"][0] + first["bbox"][2]) / 2, 4)
     py = round((first["bbox"][1] + first["bbox"][3]) / 2, 4)
 
+    where = places.places(CATALOG / rel_dir / "items.parquet")
+    land = [r for r in where if r[1]]
+    water = sum(r[2] for r in where if not r[1])
+    shown = [f"{d} ({c}) {k:,}" for d, c, k in land[:12]]
+    if len(land) > 12:
+        shown.append(f"{len(land) - 12} more divisions {sum(r[2] for r in land[12:]):,}")
+    if water:
+        shown.append(f"{places.OVER_WATER} {water:,}")
+    names = [("the " + c if c.startswith("United") else c) for c in places.countries(where)]
+    in_md = (" and ".join(names) if len(names) < 3 else ", ".join(names[:-1]) + " and " + names[-1]) or "no country"
+    where_md = f"In {in_md}: " + "; ".join(shown) + "."
+    fbox: dict[str, list[float]] = {}
+    for i in items:
+        b = fbox.setdefault(i["properties"]["eri:flight"], list(i["bbox"]))
+        b[:] = [min(b[0], i["bbox"][0]), min(b[1], i["bbox"][1]), max(b[2], i["bbox"][2]), max(b[3], i["bbox"][3])]
+
     rows = ["| Flight | Dates | Tiles | Size | Compression | COG | Median GSD | CRS |",
             "|---|---|---:|---:|---|---:|---:|---|"]
     for f, s in sorted(fs.items()):
@@ -256,14 +265,13 @@ def collection_docs(prefix: str, title: str, meta: dict, doc: dict, items: list[
                       "hashes, so the sync reads each tile once to compute a sha256 and adds it on a later run.")
     quirk_list = list(limits)  # the agent guide's quirks: data limitations only
     if meta.get("disclaimer"):
-        limits.append("NOAA's viewer page states: \"The data provided on this site is for informational and planning "
-                      "purposes only. Absolutely no accuracy or completeness guarantee is implied or intended.\"")
+        limits.append("NOAA's viewer page for this event carries NOAA's accuracy disclaimer, quoted in the "
+                      "[catalog README](../../README.md#use-cases-and-limits).")
     limit_md = "\n".join(f"- {x}" for x in limits)
 
-    cog_claim = (f"-- claim check: every tile is a cloud-optimized GeoTIFF\nSELECT id FROM read_parquet('{url}')\n"
-                 "WHERE NOT \"eri:cog\";" if cog == n else
-                 f"-- claim check: {n - cog:,} tiles are not cloud-optimized\nSELECT count(*) FROM read_parquet('{url}')\n"
-                 f"WHERE NOT \"eri:cog\" HAVING count(*) <> {n - cog};")
+    cog_claim = (f"-- claim check: {n:,} tiles, {n - cog:,} of them not cloud-optimized\n"
+                 f"SELECT count(*) FROM read_parquet('{url}')\n"
+                 f"HAVING count(*) <> {n} OR count(*) FILTER (WHERE NOT \"eri:cog\") <> {n - cog};")
     via_md = f"NOAA's viewer for this event: <{via}>." if via else f"NOAA's viewer index: <{VIEWER_INDEX}>."
     kind = meta.get("kind", "event")
     if kind == "pre-event":
@@ -275,8 +283,6 @@ def collection_docs(prefix: str, title: str, meta: dict, doc: dict, items: list[
     else:
         article = "the " if title[:1].isdigit() else ""
         intro = f"Imagery NOAA's National Geodetic Survey flew after {article}{title} to support emergency response."
-        if meta.get("purpose"):
-            intro += f" NOAA's viewer page for the event says: \"{meta['purpose']}\""
     gsd_col = ", gsd" if any(i["properties"].get("gsd") for i in items) else ""
     if placeholder_dated(items):
         # Every date is NOAA's January 1 placeholder: nothing orders the tiles.
@@ -307,14 +313,10 @@ FROM read_parquet('{url}')
 WHERE ST_Intersects(geometry, ST_Point({px}, {py}))
 ORDER BY datetime DESC LIMIT 1;
 ```"""
-    files = [f"- `items.parquet`: the item index (stac-geoparquet), one row per tile: <{url}>"]
-    if "overview" in doc["assets"]:
-        files.append("- `overview.tif`: an RGBA overview mosaic built from the tiles' internal overviews, "
-                     "for browsing only.")
-    if "thumbnail" in doc["assets"]:
-        files.append(f"- `thumbnail.png`: {doc['assets']['thumbnail']['description'][0].lower()}"
-                     f"{doc['assets']['thumbnail']['description'][1:]}")
-    files_md = "\n".join(files)
+    extras = [x for x in ("overview.tif", "thumbnail.png") if x.split(".")[0] in doc["assets"]]
+    files_md = (f"`items.parquet`, the stac-geoparquet item index: <{url}>"
+                + (f". Also {' and '.join(f'`{x}`' for x in extras)} (described in collection.json), for browsing only."
+                   if extras else "."))
     readme = f"""# {doc['title']}
 
 {nav_markdown(rel_dir + '/collection.json')}
@@ -326,12 +328,13 @@ This collection holds {n:,} tiles ({human_bytes(total)}) from {len(fs)} flight{'
 and latitude {bbox[1]:.3f} to {bbox[3]:.3f}. Each item is one tile; its asset links the GeoTIFF in place in
 NOAA's bucket. Nothing is copied. Read the [agent guide](AGENTS.md) before querying.
 
+## Where
+
+{where_md}
+
 ## Flights
 
 {chr(10).join(rows)}
-
-GSD is the ground sample distance, computed from the pixel size. CRS is the one each file declares, or the
-inferred zone for files that declare none.
 
 ## Files
 
@@ -339,28 +342,14 @@ inferred zone for files that declare none.
 
 ## Quickstart
 
-Tiles and gigabytes per flight, from the published index:
-
-```sql
-INSTALL spatial; LOAD spatial;
-SELECT "eri:flight" AS flight, count(*) AS tiles,
-       round(sum(assets.image."file:size") / 1e9, 1) AS gb
-FROM read_parquet('{url}')
-GROUP BY 1 ORDER BY 1;
-```
-
 {point_intro}
 
 ```sql
+INSTALL spatial; LOAD spatial;
 SELECT id, datetime, assets.image.href AS url
 FROM read_parquet('{url}')
 WHERE ST_Intersects(geometry, ST_Point({px}, {py}))
 ORDER BY {point_order};
-```
-
-```sql
--- claim check: the index holds {n:,} tiles
-SELECT count(*) FROM read_parquet('{url}') HAVING count(*) <> {n};
 ```
 
 ```sql
@@ -370,25 +359,18 @@ SELECT count(*) FROM read_parquet('{url}') HAVING count(*) <> {n};
 ## Known limitations
 
 {limit_md}
-- The catalog-wide quirks (footprints are tile extents, flights overlap, CRSs differ between events)
-  are in the catalog's [AGENTS.md](../../AGENTS.md#quirks-that-produce-wrong-answers).
+- Catalog-wide quirks: [AGENTS.md](../../AGENTS.md#quirks-that-produce-wrong-answers).
 
-## License
+## License and source
 
-{LICENSE_TEXT}
-
-## Source and provenance
-
-Produced by the NOAA National Geodetic Survey, Remote Sensing Division ([program page]({DATA_DOCS})).
-The tiles are under `s3://noaa-eri-pds/{prefix}/`. {via_md} This mirror's index is built from the bucket
-listing and each tile's GeoTIFF header, and cross-checked against NOAA's own stac-geoparquet index
-(`{HTTPS_BASE}noaa_eri_stac.parquet`).
+U.S. public domain ([terms](../../README.md#license)). Source: `s3://noaa-eri-pds/{prefix}/`. {via_md}
 """
     quirks = ("\n".join(f"- {x}" for x in quirk_list)
               or "None beyond the catalog-wide ones in the catalog's [AGENTS.md](../../AGENTS.md#quirks-that-produce-wrong-answers).")
     crs_md = "\n".join(f"- {c}: {k:,} tiles" for c, k in sorted(crs.items()))
     flights_md = "\n".join(
-        f"- `{f}`: {s['start'] if s['start'] == s['end'] else s['start'] + ' to ' + s['end']}"
+        f"- `{f}`: {s['start'] if s['start'] == s['end'] else s['start'] + ' to ' + s['end']}; bbox "
+        f"{', '.join(f'{v:.3f}' for v in fbox[f])}"
         for f, s in sorted(fs.items()))
     agents = f"""# Agent guide: {title}
 
@@ -397,7 +379,7 @@ keys, catalog-wide quirks and how to open a tile.
 
 Index: `{url}` (NOAA folder `s3://noaa-eri-pds/{prefix}/`).
 
-## Flights (`"eri:flight"`) and their dates
+## Flights (`"eri:flight"`): dates and bounding box (west, south, east, north)
 
 {flights_md}
 

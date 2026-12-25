@@ -5,10 +5,10 @@ keys, catalog-wide quirks and how to open a tile.
 
 Index: `https://data.source.coop/portolan-mirrors/noaa-eri/2025/pre-event-2025/items.parquet` (NOAA folder `s3://noaa-eri-pds/2025_Pre_Event/`).
 
-## Flights (`"eri:flight"`) and their dates
+## Flights (`"eri:flight"`): dates and bounding box (west, south, east, north)
 
-- `EC2501a_OB_N_RGB`: 2025-01-01
-- `GC2501a_OB_N_RGB`: 2025-01-01
+- `EC2501a_OB_N_RGB`: 2025-01-01; bbox -82.950, 24.500, -80.025, 32.075
+- `GC2501a_OB_N_RGB`: 2025-01-01; bbox -97.500, 25.087, -80.950, 30.738
 
 ## Pixel CRS of the tiles
 

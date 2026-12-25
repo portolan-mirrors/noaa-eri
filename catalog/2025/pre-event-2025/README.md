@@ -9,6 +9,10 @@ This collection holds 18,737 tiles (927.6 GB) from 2 flights on
 and latitude 24.500 to 32.075. Each item is one tile; its asset links the GeoTIFF in place in
 NOAA's bucket. Nothing is copied. Read the [agent guide](AGENTS.md) before querying.
 
+## Where
+
+In the United States of America and Mexico: Florida (United States of America) 5,667; Texas (United States of America) 2,105; Louisiana (United States of America) 2,059; Alabama (United States of America) 577; Georgia (United States of America) 443; Mississippi (United States of America) 408; Tamaulipas (Mexico) 10; off the 1:10m coastline 7,468.
+
 ## Flights
 
 | Flight | Dates | Tiles | Size | Compression | COG | Median GSD | CRS |
@@ -16,30 +20,16 @@ NOAA's bucket. Nothing is copied. Read the [agent guide](AGENTS.md) before query
 | [EC2501a_OB_N_RGB](https://browser.portolan-sdi.org/#/external/data.source.coop/portolan-mirrors/noaa-eri/2025/pre-event-2025/ec2501a-ob-n-rgb/catalog.json) | 2025-01-01 | 4,303 | 215.8 GB | deflate | 4,303 | 28 cm | EPSG:4326 |
 | [GC2501a_OB_N_RGB](https://browser.portolan-sdi.org/#/external/data.source.coop/portolan-mirrors/noaa-eri/2025/pre-event-2025/gc2501a-ob-n-rgb/catalog.json) | 2025-01-01 | 14,434 | 711.8 GB | deflate | 14,434 | 28 cm | EPSG:4326 |
 
-GSD is the ground sample distance, computed from the pixel size. CRS is the one each file declares, or the
-inferred zone for files that declare none.
-
 ## Files
 
-- `items.parquet`: the item index (stac-geoparquet), one row per tile: <https://data.source.coop/portolan-mirrors/noaa-eri/2025/pre-event-2025/items.parquet>
-- `overview.tif`: an RGBA overview mosaic built from the tiles' internal overviews, for browsing only.
-- `thumbnail.png`: the overview over a basemap, framed 3:2, with an orange halo around the imagery so that thin flight lines show.
+`items.parquet`, the stac-geoparquet item index: <https://data.source.coop/portolan-mirrors/noaa-eri/2025/pre-event-2025/items.parquet>. Also `overview.tif` and `thumbnail.png` (described in collection.json), for browsing only.
 
 ## Quickstart
-
-Tiles and gigabytes per flight, from the published index:
-
-```sql
-INSTALL spatial; LOAD spatial;
-SELECT "eri:flight" AS flight, count(*) AS tiles,
-       round(sum(assets.image."file:size") / 1e9, 1) AS gb
-FROM read_parquet('https://data.source.coop/portolan-mirrors/noaa-eri/2025/pre-event-2025/items.parquet')
-GROUP BY 1 ORDER BY 1;
-```
 
 The tiles that cover one point, with their URLs. Every tile carries the same placeholder date, so this lists candidates by flight and does not say which is newest:
 
 ```sql
+INSTALL spatial; LOAD spatial;
 SELECT id, datetime, assets.image.href AS url
 FROM read_parquet('https://data.source.coop/portolan-mirrors/noaa-eri/2025/pre-event-2025/items.parquet')
 WHERE ST_Intersects(geometry, ST_Point(-80.0312, 26.5312))
@@ -47,29 +37,16 @@ ORDER BY "eri:flight", id;
 ```
 
 ```sql
--- claim check: the index holds 18,737 tiles
-SELECT count(*) FROM read_parquet('https://data.source.coop/portolan-mirrors/noaa-eri/2025/pre-event-2025/items.parquet') HAVING count(*) <> 18737;
-```
-
-```sql
--- claim check: every tile is a cloud-optimized GeoTIFF
-SELECT id FROM read_parquet('https://data.source.coop/portolan-mirrors/noaa-eri/2025/pre-event-2025/items.parquet')
-WHERE NOT "eri:cog";
+-- claim check: 18,737 tiles, 0 of them not cloud-optimized
+SELECT count(*) FROM read_parquet('https://data.source.coop/portolan-mirrors/noaa-eri/2025/pre-event-2025/items.parquet')
+HAVING count(*) <> 18737 OR count(*) FILTER (WHERE NOT "eri:cog") <> 0;
 ```
 
 ## Known limitations
 
 - Every tile is dated January 1. That is NOAA's placeholder date for this baseline collection, not an acquisition date.
-- The catalog-wide quirks (footprints are tile extents, flights overlap, CRSs differ between events)
-  are in the catalog's [AGENTS.md](../../AGENTS.md#quirks-that-produce-wrong-answers).
+- Catalog-wide quirks: [AGENTS.md](../../AGENTS.md#quirks-that-produce-wrong-answers).
 
-## License
+## License and source
 
-U.S. federal government work, in the public domain in the United States. NOAA's terms on the [Registry of Open Data on AWS](https://registry.opendata.aws/noaa-eri/) say the data "are open to the public and can be used as desired". NOAA requests attribution for unaltered data and asks that no one state or imply NOAA endorsement, or present modified data as original NOAA data. The STAC `license` field is `other`, with links to those terms.
-
-## Source and provenance
-
-Produced by the NOAA National Geodetic Survey, Remote Sensing Division ([program page](https://www.ngs.noaa.gov/RSD/erp.shtml)).
-The tiles are under `s3://noaa-eri-pds/2025_Pre_Event/`. NOAA's viewer index: <https://storms.ngs.noaa.gov/>. This mirror's index is built from the bucket
-listing and each tile's GeoTIFF header, and cross-checked against NOAA's own stac-geoparquet index
-(`https://noaa-eri-pds.s3.amazonaws.com/noaa_eri_stac.parquet`).
+U.S. public domain ([terms](../../README.md#license)). Source: `s3://noaa-eri-pds/2025_Pre_Event/`. NOAA's viewer index: <https://storms.ngs.noaa.gov/>.

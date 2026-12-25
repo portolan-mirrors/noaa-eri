@@ -5,16 +5,16 @@ keys, catalog-wide quirks and how to open a tile.
 
 Index: `https://data.source.coop/portolan-mirrors/noaa-eri/2020/hurricane-sally-2020/items.parquet` (NOAA folder `s3://noaa-eri-pds/2020_Hurricane_Sally/`).
 
-## Flights (`"eri:flight"`) and their dates
+## Flights (`"eri:flight"`): dates and bounding box (west, south, east, north)
 
-- `20200918a_RGB`: 2020-09-18
-- `20200918b_NIR`: 2020-09-18
-- `20200918c_RGB`: 2020-09-18
-- `20200918d_NIR`: 2020-09-18
-- `20200919a_RGB`: 2020-09-19
-- `20200920a_RGB`: 2020-09-20
-- `20200920b_RGB`: 2020-09-20
-- `20200921a_RGB`: 2020-09-21
+- `20200918a_RGB`: 2020-09-18; bbox -87.325, 30.300, -86.350, 30.450
+- `20200918b_NIR`: 2020-09-18; bbox -87.312, 30.314, -86.352, 30.433
+- `20200918c_RGB`: 2020-09-18; bbox -87.775, 30.225, -86.725, 30.425
+- `20200918d_NIR`: 2020-09-18; bbox -87.759, 30.227, -86.729, 30.409
+- `20200919a_RGB`: 2020-09-19; bbox -88.100, 30.100, -86.700, 30.525
+- `20200920a_RGB`: 2020-09-20; bbox -86.400, 30.200, -85.825, 30.425
+- `20200920b_RGB`: 2020-09-20; bbox -85.775, 30.025, -85.575, 30.150
+- `20200921a_RGB`: 2020-09-21; bbox -87.225, 30.025, -85.450, 30.575
 
 ## Pixel CRS of the tiles
 

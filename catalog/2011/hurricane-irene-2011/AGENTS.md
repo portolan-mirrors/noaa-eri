@@ -5,12 +5,12 @@ keys, catalog-wide quirks and how to open a tile.
 
 Index: `https://data.source.coop/portolan-mirrors/noaa-eri/2011/hurricane-irene-2011/items.parquet` (NOAA folder `s3://noaa-eri-pds/2011_Hurricane_Irene/`).
 
-## Flights (`"eri:flight"`) and their dates
+## Flights (`"eri:flight"`): dates and bounding box (west, south, east, north)
 
-- `aug28JPEGtiles_UTMZone18`: 2011-08-28
-- `aug29JPEGtiles_UTMZone18`: 2011-08-29
-- `aug30JPEGtiles_UTMZone18`: 2011-08-30
-- `aug31JPEGtiles_UTMZone18`: 2011-08-31
+- `aug28JPEGtiles_UTMZone18`: 2011-08-28; bbox -77.129, 34.556, -75.440, 36.368
+- `aug29JPEGtiles_UTMZone18`: 2011-08-29; bbox -75.427, 37.811, -75.028, 38.827
+- `aug30JPEGtiles_UTMZone18`: 2011-08-30; bbox -75.924, 36.299, -75.779, 36.683
+- `aug31JPEGtiles_UTMZone18`: 2011-08-31; bbox -76.011, 36.637, -75.894, 36.952
 
 ## Pixel CRS of the tiles
 

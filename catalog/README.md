@@ -3,7 +3,10 @@
 [Open in data browser](https://browser.portolan-sdi.org/#/external/data.source.coop/portolan-mirrors/noaa-eri/catalog.json) · [Source repository](https://github.com/portolan-mirrors/noaa-eri) · [Report a problem](https://github.com/portolan-mirrors/noaa-eri/issues) · [Hosting repository](https://source.coop/portolan-mirrors/noaa-eri)
 
 NOAA's National Geodetic Survey flies aerial imagery after hurricanes, floods, tornadoes and other
-disasters in the United States and publishes it as map tiles. In NOAA's words on the
+disasters, mostly in the United States and its territories, and publishes it as map tiles. Some events
+reach beyond: Hurricane Melissa (2025) covers Jamaica and Hurricane Dorian (2019) the Bahamas, and each
+collection's README says where its tiles are: a count of tiles per first-level division, each tile assigned to the division its footprint overlaps most in the
+[Natural Earth](https://www.naturalearthdata.com/downloads/10m-cultural-vectors/) 1:10m admin-1 boundaries (public domain); tiles that overlap none (water, or shore beyond that outline) are counted as off the 1:10m coastline. In NOAA's words on the
 [Registry of Open Data on AWS](https://registry.opendata.aws/noaa-eri/): "In order to support NOAA's
 homeland security and emergency response requirements, the National Geodetic Survey Remote Sensing
 Division (NGS/RSD) has the capability to acquire and rapidly disseminate a variety of
@@ -109,9 +112,14 @@ FROM read_parquet('https://data.source.coop/portolan-mirrors/noaa-eri/2024/hurri
 GROUP BY 1 ORDER BY 1;
 ```
 
-Run against the published index on 2026-12-25, it returned 20 flights, from `20240927a_RGB` (416
-tiles, 0.21 TB) to `20241008a_RGB` (1,250 tiles, 0.32 TB), 9,576 tiles in all, as the events table
-above lists.
+It returns 20 flights, from `20240927a_RGB` to `20241008a_RGB`, with the 9,576 tiles the events table
+lists; the weekly docs check runs this claim check:
+
+```sql
+-- claim check: Helene has 9,576 tiles from 20 flights
+SELECT count(*) FROM read_parquet('https://data.source.coop/portolan-mirrors/noaa-eri/2024/hurricane-helene-2024/items.parquet')
+HAVING count(*) <> 9576 OR count(DISTINCT "eri:flight") <> 20;
+```
 
 Each event's index is at `<year>/<event-id>/items.parquet` under
 `https://data.source.coop/portolan-mirrors/noaa-eri/`. The [agent guide](AGENTS.md) shows how to query

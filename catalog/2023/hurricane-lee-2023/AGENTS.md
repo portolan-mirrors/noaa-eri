@@ -5,10 +5,10 @@ keys, catalog-wide quirks and how to open a tile.
 
 Index: `https://data.source.coop/portolan-mirrors/noaa-eri/2023/hurricane-lee-2023/items.parquet` (NOAA folder `s3://noaa-eri-pds/2023_Hurricane_Lee/`).
 
-## Flights (`"eri:flight"`) and their dates
+## Flights (`"eri:flight"`): dates and bounding box (west, south, east, north)
 
-- `20230917a_RGB`: 2023-09-17
-- `20230917b_RGB`: 2023-09-17
+- `20230917a_RGB`: 2023-09-17; bbox -68.525, 44.062, -66.912, 44.850
+- `20230917b_RGB`: 2023-09-17; bbox -69.163, 43.987, -67.475, 44.675
 
 ## Pixel CRS of the tiles
 

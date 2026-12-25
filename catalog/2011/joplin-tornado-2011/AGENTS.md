@@ -5,10 +5,10 @@ keys, catalog-wide quirks and how to open a tile.
 
 Index: `https://data.source.coop/portolan-mirrors/noaa-eri/2011/joplin-tornado-2011/items.parquet` (NOAA folder `s3://noaa-eri-pds/2011_Joplin_Tornado/`).
 
-## Flights (`"eri:flight"`) and their dates
+## Flights (`"eri:flight"`): dates and bounding box (west, south, east, north)
 
-- `may24JPEGtiles_UTMZone15`: 2011-05-24
-- `may26JPEGtiles_UTMZone15`: 2011-05-26
+- `may24JPEGtiles_UTMZone15`: 2011-05-24; bbox -94.689, 37.034, -94.405, 37.106
+- `may26JPEGtiles_UTMZone15`: 2011-05-26; bbox -94.659, 36.949, -94.178, 37.083
 
 ## Pixel CRS of the tiles
 

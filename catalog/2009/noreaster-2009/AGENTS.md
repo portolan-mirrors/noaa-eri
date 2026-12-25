@@ -5,12 +5,12 @@ keys, catalog-wide quirks and how to open a tile.
 
 Index: `https://data.source.coop/portolan-mirrors/noaa-eri/2009/noreaster-2009/items.parquet` (NOAA folder `s3://noaa-eri-pds/2009_NorEaster/`).
 
-## Flights (`"eri:flight"`) and their dates
+## Flights (`"eri:flight"`): dates and bounding box (west, south, east, north)
 
-- `Final_C1_images`: 2009-11-15
-- `Final_C2_images`: 2009-11-15
-- `nov15_images`: 2009-11-15
-- `nov16_images`: 2009-11-16
+- `Final_C1_images`: 2009-11-15; bbox -76.376, 36.030, -75.694, 37.450
+- `Final_C2_images`: 2009-11-15; bbox -75.735, 35.174, -75.029, 38.826
+- `nov15_images`: 2009-11-15; bbox -76.376, 36.187, -75.751, 36.994
+- `nov16_images`: 2009-11-16; bbox -76.152, 35.174, -75.029, 38.826
 
 ## Pixel CRS of the tiles
 

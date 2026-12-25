@@ -5,14 +5,14 @@ keys, catalog-wide quirks and how to open a tile.
 
 Index: `https://data.source.coop/portolan-mirrors/noaa-eri/2008/hurricane-gustav-2008/items.parquet` (NOAA folder `s3://noaa-eri-pds/2008_Hurricane_Gustav/`).
 
-## Flights (`"eri:flight"`) and their dates
+## Flights (`"eri:flight"`): dates and bounding box (west, south, east, north)
 
-- `GUSTAVC24703808_1_1`: 2008-09-03
-- `GUSTAVC24757795_2_1`: 2008-09-03
-- `GUSTAVC24974234_3_1`: 2008-09-05
-- `GUSTAVC24974234_3_2`: 2008-09-05
-- `GUSTAVC25161006_5_1`: 2008-09-07
-- `GUSTAVC25161006_5_2`: 2008-09-07
+- `GUSTAVC24703808_1_1`: 2008-09-03; bbox -89.904, 29.203, -88.808, 30.070
+- `GUSTAVC24757795_2_1`: 2008-09-03; bbox -90.868, 29.268, -88.265, 30.274
+- `GUSTAVC24974234_3_1`: 2008-09-05; bbox -90.367, 29.047, -89.682, 29.429
+- `GUSTAVC24974234_3_2`: 2008-09-05; bbox -90.669, 29.033, -90.127, 29.260
+- `GUSTAVC25161006_5_1`: 2008-09-07; bbox -89.589, 30.148, -89.331, 30.301
+- `GUSTAVC25161006_5_2`: 2008-09-07; bbox -88.350, 30.194, -88.004, 30.291
 
 ## Pixel CRS of the tiles
 

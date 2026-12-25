@@ -5,12 +5,12 @@ keys, catalog-wide quirks and how to open a tile.
 
 Index: `https://data.source.coop/portolan-mirrors/noaa-eri/2020/hurricane-delta-2020/items.parquet` (NOAA folder `s3://noaa-eri-pds/2020_Hurricane_Delta/`).
 
-## Flights (`"eri:flight"`) and their dates
+## Flights (`"eri:flight"`): dates and bounding box (west, south, east, north)
 
-- `20201010a_RGB`: 2020-10-10
-- `20201010b_RGB`: 2020-10-10
-- `20201010c_RGB`: 2020-10-10
-- `20201011a_RGB`: 2020-10-11
+- `20201010a_RGB`: 2020-10-10; bbox -93.475, 29.875, -93.000, 30.375
+- `20201010b_RGB`: 2020-10-10; bbox -94.800, 29.300, -92.750, 29.925
+- `20201010c_RGB`: 2020-10-10; bbox -93.400, 29.500, -92.100, 30.275
+- `20201011a_RGB`: 2020-10-11; bbox -92.700, 29.625, -91.975, 30.275
 
 ## Pixel CRS of the tiles
 

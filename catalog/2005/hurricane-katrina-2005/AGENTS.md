@@ -5,17 +5,17 @@ keys, catalog-wide quirks and how to open a tile.
 
 Index: `https://data.source.coop/portolan-mirrors/noaa-eri/2005/hurricane-katrina-2005/items.parquet` (NOAA folder `s3://noaa-eri-pds/2005_Hurricane_Katrina/`).
 
-## Flights (`"eri:flight"`) and their dates
+## Flights (`"eri:flight"`): dates and bounding box (west, south, east, north)
 
-- `aug30JpegTiles_GCS_NAD83`: 2005-08-30
-- `aug31JpegTiles_GCS_NAD83`: 2005-08-31
-- `sep01JpegTiles_GCS_NAD83`: 2005-09-01
-- `sep02JpegTiles_GCS_NAD83`: 2005-09-02
-- `sep03JpegTiles_GCS_NAD83`: 2005-09-03
-- `sep04JpegTiles_GCS_NAD83`: 2005-09-04
-- `sep05JpegTiles_GCS_NAD83`: 2005-09-05
-- `sep07JpegTiles_GCS_NAD83`: 2005-09-07
-- `sep08JpegTiles_GCS_NAD83`: 2005-09-08
+- `aug30JpegTiles_GCS_NAD83`: 2005-08-30; bbox -89.450, 30.200, -88.425, 30.425
+- `aug31JpegTiles_GCS_NAD83`: 2005-08-31; bbox -90.525, 29.050, -88.550, 30.450
+- `sep01JpegTiles_GCS_NAD83`: 2005-09-01; bbox -90.300, 28.975, -87.700, 30.825
+- `sep02JpegTiles_GCS_NAD83`: 2005-09-02; bbox -90.525, 28.950, -89.000, 30.375
+- `sep03JpegTiles_GCS_NAD83`: 2005-09-03; bbox -90.075, 29.250, -88.825, 30.400
+- `sep04JpegTiles_GCS_NAD83`: 2005-09-04; bbox -90.075, 30.150, -87.725, 30.550
+- `sep05JpegTiles_GCS_NAD83`: 2005-09-05; bbox -90.075, 29.750, -87.775, 30.700
+- `sep07JpegTiles_GCS_NAD83`: 2005-09-07; bbox -90.325, 29.300, -89.300, 30.100
+- `sep08JpegTiles_GCS_NAD83`: 2005-09-08; bbox -90.225, 29.725, -89.750, 29.900
 
 ## Pixel CRS of the tiles
 

@@ -5,12 +5,12 @@ keys, catalog-wide quirks and how to open a tile.
 
 Index: `https://data.source.coop/portolan-mirrors/noaa-eri/2026/midwest-flood-2026/items.parquet` (NOAA folder `s3://noaa-eri-pds/2026_Midwest_Flood/`).
 
-## Flights (`"eri:flight"`) and their dates
+## Flights (`"eri:flight"`): dates and bounding box (west, south, east, north)
 
-- `20260129a_RGB`: 2026-01-29
-- `20260129b_RGB`: 2026-01-29
-- `20260130a_RGB`: 2026-01-30
-- `20260201a_RGB`: 2026-02-01
+- `20260129a_RGB`: 2026-01-29; bbox -89.088, 34.975, -87.600, 35.463
+- `20260129b_RGB`: 2026-01-29; bbox -89.150, 35.050, -88.700, 35.363
+- `20260130a_RGB`: 2026-01-30; bbox -90.013, 33.612, -89.487, 34.400
+- `20260201a_RGB`: 2026-02-01; bbox -91.100, 33.312, -87.575, 35.300
 
 ## Pixel CRS of the tiles
 

@@ -7,7 +7,7 @@
  ],
  "id": "noaa-eri",
  "title": "NOAA Emergency Response Imagery",
- "description": "Aerial imagery that NOAA's National Geodetic Survey flies after hurricanes, floods, tornadoes and other disasters in the United States, from Hurricane Katrina in 2005 on, plus yearly pre-event baselines. One STAC collection per event, grouped by year, with one item per orthorectified tile and a stac-geoparquet index per event. The tiles stay in NOAA's public bucket s3://noaa-eri-pds and are linked in place. U.S. public domain. Synced daily. Read the agent guide before querying.",
+ "description": "Aerial imagery that NOAA's National Geodetic Survey flies after hurricanes, floods, tornadoes and other disasters, mostly in the United States and its territories (Hurricane Melissa 2025 covers Jamaica, Hurricane Dorian 2019 the Bahamas), from Hurricane Katrina in 2005 on, plus yearly pre-event baselines. One STAC collection per event, grouped by year, with one item per orthorectified tile and a stac-geoparquet index per event. The tiles stay in NOAA's public bucket s3://noaa-eri-pds and are linked in place. U.S. public domain. Synced daily. Read the agent guide before querying.",
  "links": [
   {
    "rel": "root",

@@ -5,11 +5,11 @@ keys, catalog-wide quirks and how to open a tile.
 
 Index: `https://data.source.coop/portolan-mirrors/noaa-eri/2025/hurricane-erin-2025/items.parquet` (NOAA folder `s3://noaa-eri-pds/2025_Hurricane_Erin/`).
 
-## Flights (`"eri:flight"`) and their dates
+## Flights (`"eri:flight"`): dates and bounding box (west, south, east, north)
 
-- `20250822a_RGB`: 2025-08-22
-- `20250823a_RGB`: 2025-08-23
-- `20250823b_RGB`: 2025-08-23
+- `20250822a_RGB`: 2025-08-22; bbox -76.338, 35.200, -75.437, 36.988
+- `20250823a_RGB`: 2025-08-23; bbox -75.813, 35.137, -75.700, 35.263
+- `20250823b_RGB`: 2025-08-23; bbox -76.600, 34.525, -75.500, 35.263
 
 ## Pixel CRS of the tiles
 

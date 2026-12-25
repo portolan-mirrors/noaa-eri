@@ -5,11 +5,11 @@ keys, catalog-wide quirks and how to open a tile.
 
 Index: `https://data.source.coop/portolan-mirrors/noaa-eri/2014/hurricane-arthur-2014/items.parquet` (NOAA folder `s3://noaa-eri-pds/2014_Hurricane_Arthur/`).
 
-## Flights (`"eri:flight"`) and their dates
+## Flights (`"eri:flight"`): dates and bounding box (west, south, east, north)
 
-- `20140702aOblique`: 2014-07-02
-- `20140704aOblique`: 2014-07-04
-- `20140704bOblique`: 2014-07-04
+- `20140702aOblique`: 2014-07-02; bbox -76.105, 35.186, -75.457, 36.940
+- `20140704aOblique`: 2014-07-04; bbox -76.105, 35.445, -75.452, 36.939
+- `20140704bOblique`: 2014-07-04; bbox -75.809, 35.180, -75.475, 36.105
 
 ## Pixel CRS of the tiles
 
