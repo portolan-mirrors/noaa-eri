@@ -15,6 +15,7 @@ Run: .venv/bin/python tools/places.py <items.parquet>   (prints the counts)
 from __future__ import annotations
 
 import hashlib
+import http.client
 import sys
 import time
 import urllib.request
@@ -30,8 +31,6 @@ NE_URLS = [
     "https://naciscdn.org/naturalearth/10m/cultural/ne_10m_admin_1_states_provinces.zip",
 ]
 NE_ZIP = WORK / "upstream" / "ne" / "ne_10m_admin_1_states_provinces.zip"
-NE_CITATION = ("[Natural Earth](https://www.naturalearthdata.com/downloads/10m-cultural-vectors/) 1:10m admin-1 "
-               "boundaries, public domain")
 OVER_WATER = "off the 1:10m coastline"
 
 _con: duckdb.DuckDBPyConnection | None = None
@@ -52,16 +51,17 @@ def ne_zip() -> Path:
                 with urllib.request.urlopen(url, timeout=300) as resp, part.open("wb") as out:
                     while chunk := resp.read(1 << 20):
                         out.write(chunk)
-            except OSError as exc:  # URLError, HTTPError and socket errors
-                problems.append(f"{url}: {exc}")
+            except (OSError, http.client.HTTPException) as exc:  # URLError, HTTPError, IncompleteRead, sockets
+                problems.append(f"{url}: {exc!r}")
                 time.sleep(5 * (attempt + 1))
                 continue
             digest = hashlib.sha256(part.read_bytes()).hexdigest()
             if digest == NE_SHA256:
                 part.replace(NE_ZIP)
                 return NE_ZIP
+            # A truncated body also lands here: retry like any other failure.
             problems.append(f"{url}: sha256 {digest}, not the pinned {NE_SHA256}")
-            break  # a different file will not change on retry
+            time.sleep(5 * (attempt + 1))
     part.unlink(missing_ok=True)
     sys.exit("no source gave the pinned Natural Earth admin-1 zip:\n  " + "\n  ".join(problems))
 

@@ -62,6 +62,7 @@ def test_tile_rule() -> None:
             ("Central Abaco", "The Bahamas", 3), ("Georgia", "United States of America", 2)]
     check(places.countries(rows) == ["United States of America", "The Bahamas"],
           "places: countries by tiles, without the off-coastline count")
+    places_download(places)
     check(eri_common.href("E/f/a#1 b.tif").endswith("/E/f/a%231%20b.tif"), "hrefs percent-encode the key")
 
 
@@ -236,6 +237,44 @@ def test_hash_main_end_to_end() -> None:
             check(not list((work / "checksums").glob("*.tmp")), "no temporary checkpoint files remain")
     finally:
         srv.shutdown()
+
+
+def places_download(places) -> None:
+    """ne_zip() retries a cut-off or truncated body and keeps only the pinned bytes (offline)."""
+    import http.client
+    good = b"pinned boundaries"
+    saved = (places.NE_ZIP, places.NE_SHA256, places.NE_URLS, places.urllib.request.urlopen, places.time.sleep)
+
+    class Body:
+        def __init__(self, data, cut=False):
+            self.data, self.cut = data, cut
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def read(self, n):
+            if self.cut:
+                raise http.client.IncompleteRead(b"x")
+            data, self.data = self.data, b""
+            return data
+
+    calls = []
+    answers = [Body(b"", cut=True), Body(b"truncated"), Body(good)]
+    with tempfile.TemporaryDirectory() as tmp:
+        try:
+            places.NE_ZIP = Path(tmp) / "ne.zip"
+            places.NE_SHA256 = hashlib.sha256(good).hexdigest()
+            places.NE_URLS = ["https://example.invalid/a.zip"]
+            places.time.sleep = lambda s: None
+            places.urllib.request.urlopen = lambda url, timeout: (calls.append(url), answers.pop(0))[1]
+            got = places.ne_zip().read_bytes()
+        finally:
+            (places.NE_ZIP, places.NE_SHA256, places.NE_URLS, places.urllib.request.urlopen,
+             places.time.sleep) = saved
+    check(got == good and len(calls) == 3, "places: a cut-off and a truncated download are retried")
 
 
 def main() -> int:
