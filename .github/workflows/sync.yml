@@ -18,6 +18,12 @@ name: sync
 on:
   schedule:
     - cron: "23 9 * * *"
+  # A merged change to the tools or the tracked metadata is published by a
+  # forced rebuild. The commit job pushes with GITHUB_TOKEN, which starts no
+  # workflow, so this cannot loop.
+  push:
+    branches: [main]
+    paths: ["tools/**", "catalog/**", "requirements.txt"]
   workflow_dispatch:
     inputs:
       force:
@@ -73,7 +79,7 @@ jobs:
       - name: Detect changes and rebuild
         id: detect
         env:
-          FORCE: ${{ inputs.force && '--force' || '' }}
+          FORCE: ${{ (inputs.force || github.event_name == 'push') && '--force' || '' }}
           BUDGET: ${{ inputs.hash_budget_gb || 300 }}
         run: python tools/sync.py $FORCE --hash-budget-gb "$BUDGET"
 

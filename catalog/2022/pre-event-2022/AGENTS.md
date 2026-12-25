@@ -29,13 +29,16 @@ mixing tiles of different CRSs.
 
 - Every tile is dated January 1. That is NOAA's placeholder date for this baseline collection, not an acquisition date.
 
-## Recipe: the newest tile at a point
+## Recipe: the tiles at a point
+
+The dates are NOAA's January 1 placeholder, so they cannot pick the newest tile. List every candidate
+and choose by flight (`eri:flight`) or by reading the pixels:
 
 ```sql
-SELECT id, "eri:flight", datetime, assets.image.href AS url, gsd
+SELECT id, "eri:flight", assets.image.href AS url, gsd
 FROM read_parquet('https://data.source.coop/portolan-mirrors/noaa-eri/2022/pre-event-2022/items.parquet')
 WHERE ST_Intersects(geometry, ST_Point(-64.5563, 17.7437))
-ORDER BY datetime DESC LIMIT 1;
+ORDER BY "eri:flight", id;
 ```
 
 ## Related collections

@@ -7,8 +7,8 @@ the data. The public root is <https://data.source.coop/portolan-mirrors/noaa-eri
 
 - Root → one catalog per year (`<year>/catalog.json`) → one collection per NOAA event folder
   (`<year>/<event-id>/collection.json`) → one catalog per NOAA flight folder → grid-cell catalogs →
-  one item per tile. The grid cells only keep each catalog under 20 children; they have no meaning in
-  NOAA's data.
+  one item per tile. Each grid-cell catalog links at most 19 items; the cells have no meaning in
+  NOAA's data. The catalogs above them (root, years, events, flights) can have more children.
 - Collection ids are NOAA's event folder names, lowercased, with `_` turned into `-` and the year
   moved to the end: `2024_Hurricane_Helene` → `hurricane-helene-2024`. The folder name is in the
   collection's `eri:prefix` and in every item's `eri:event`.
@@ -72,8 +72,11 @@ matter:
 - `eri:cog`, `eri:compression`, `eri:overviews`, `eri:bands`, `eri:mask`, `eri:nodata`: what the
   GeoTIFF header says.
 - `proj:code`, `proj:shape`, `proj:transform`: the file's own CRS and grid. `proj:code` is null when
-  the file declares no CRS; then `eri:crs_inferred` holds the NAD83 UTM zone that places the tile on
-  NOAA's footprint.
+  the file declares no CRS. For `transform-only` tiles, `eri:crs_inferred` then holds the NAD83 UTM
+  zone that places the tile on NOAA's footprint. Oblique photos (`eri:georeferencing` = `none`) have
+  no CRS, no usable transform and no inferred zone: their footprint is NOAA's approximate box, and the
+  pixels cannot be reprojected. A collection's index leaves out a column that none of its tiles uses
+  (Hurricane Arthur 2014 has no `proj:code` or `eri:crs_inferred` column).
 - `gsd`: metres, approximate, from the pixel size.
 - `assets.image."file:size"` and `assets.image."file:checksum"` (sha256 multihash). A tile not hashed
   yet has no checksum.
@@ -91,8 +94,10 @@ matter:
 
 - Footprints are axis-aligned boxes: each tile's extent, not the shape of the valid pixels. A point
   inside a footprint can fall on fill. How a tile marks fill is in `eri:mask`: `alpha` (the fourth
-  band), `nodata` (`eri:nodata`, which GDAL then uses instead of the alpha band) or `none` (3-band
-  tiles with neither, where black fill reads as data).
+  band), `nodata` (`eri:nodata`, which GDAL then uses instead of the alpha band), `internal` (a mask
+  band in the file, in the 2020 events; in the tiles sampled its overview levels mark every pixel
+  valid, so a reduced-resolution read shows the black collar) or `none` (3-band tiles with neither,
+  where black fill reads as data).
 - Flights overlap. Several tiles, from different flights or days, can cover one point; sort on
   `datetime` and pick.
 - CRSs differ between events: WGS 84 (EPSG:4326) for recent events, NAD83 (EPSG:4269) for some older

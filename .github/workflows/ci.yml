@@ -48,6 +48,8 @@ jobs:
       - name: Lint the tooling
         run: pyflakes tools/*.py tests/*.py
 
+      # Not --strict: a pull request that edits metadata differs from the
+      # publication by design. check-docs.yml checks publication parity.
       - name: Rebuild the generated tree from the published indexes
         run: python tools/assemble.py --from-published
 
@@ -57,8 +59,10 @@ jobs:
       - name: The rebuild reproduces every tracked file
         run: |
           set -euo pipefail
-          git status --short -- catalog/
+          git status --short --untracked-files=all -- catalog/
           git diff --stat --exit-code -- catalog/
+          # A tracked file deleted in the change comes back as untracked.
+          test -z "$(git status --porcelain --untracked-files=all -- catalog/)"
 
       # CI_LIGHT exempts asset hrefs with a data suffix from the link check.
       # The checkout holds the metadata and not the bytes. Structural links

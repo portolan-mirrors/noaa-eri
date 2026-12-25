@@ -1,6 +1,7 @@
 name: check-docs
 
-# Run every documented query against the published data, weekly.
+# Run every documented query against the published data, and check that the
+# publication matches main, weekly.
 #
 # tests/test_doc_queries.py extracts the ```sql blocks from the tracked
 # documents under catalog/ (root, year and collection level) and runs them
@@ -35,3 +36,14 @@ jobs:
 
       - name: Run the documented queries
         run: python tests/test_doc_queries.py
+
+      # Drift between the publication and main: a sync that published but
+      # did not commit, or a partial publish. --strict compares every
+      # published collection.json with the committed one and the published
+      # root's events with the committed events.
+      - name: The publication matches main
+        run: |
+          set -euo pipefail
+          python tools/assemble.py --from-published --strict
+          git status --short --untracked-files=all -- catalog/
+          test -z "$(git status --porcelain --untracked-files=all -- catalog/)"

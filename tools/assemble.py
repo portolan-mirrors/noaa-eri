@@ -382,7 +382,7 @@ def write_collection(prefix: str, meta: dict, items: list[dict], from_published:
             "roles": ["collection-mirror"],
             "table:row_count": len(items),
             "table:primary_geometry": "geometry",
-            "table:columns": docs_gen.items_columns(parquet),
+            "table:columns": docs_gen.items_columns(parquet, docs_gen.placeholder_dated(items)),
             **file_fields(parquet),
         },
     }
@@ -517,15 +517,24 @@ def download(url: str, target: Path) -> Path:
 STAGE = WORK / "published"
 
 
-def verify_publication(eid: str, year: str) -> Path:
-    """Check that an event's publication is whole and is what git tracks,
-    before anything under catalog/ is written; return its staged index.
+def published_json(rel: str) -> dict:
+    with urllib.request.urlopen(public_url(rel), timeout=60) as r:
+        return json.load(r)
 
-    The tracked collection.json and thumbnail.png must be committed as they
-    are, the published collection.json must equal the tracked one, and the
-    published items.parquet, overview.tif and thumbnail.png must have the
-    checksums it records. publish.py uploads files one by one, so a failed
-    publish can leave a mix; this refuses to adopt one."""
+
+def verify_publication(eid: str, year: str, strict: bool) -> Path:
+    """Check an event's publication before anything under catalog/ is
+    written; return its staged index.
+
+    Always: the committed collection.json and thumbnail.png are unmodified,
+    the committed thumbnail.png has the checksum the committed collection
+    records, and the published items.parquet, overview.tif and thumbnail.png
+    have the checksums the published collection.json records (publish.py
+    uploads files one by one, so a failed publish can leave a mix).
+
+    strict (main and the sync): the published collection.json also equals
+    the committed one. A pull request that edits metadata differs from the
+    publication by design, so CI on pull requests leaves this out."""
     rel = f"{year}/{eid}"
     event_dir = CATALOG / year / eid
 
@@ -541,21 +550,35 @@ def verify_publication(eid: str, year: str) -> Path:
     if dirty:
         fail(f"uncommitted changes to its collection.json or thumbnail.png:\n{dirty}")
     tracked = json.loads(tracked_files[0].read_text())
-    with urllib.request.urlopen(public_url(f"{rel}/collection.json"), timeout=60) as r:
-        if json.load(r) != tracked:
-            fail("the published collection.json differs from the committed one")
+    published = published_json(f"{rel}/collection.json")
+    if strict and published != tracked:
+        fail("the published collection.json differs from the committed one")
     stage = STAGE / eid
     shutil.rmtree(stage, ignore_errors=True)
-    assets = tracked.get("assets", {})
+    assets = published.get("assets", {})
     for key, name in (("items", "items.parquet"), ("overview", "overview.tif"), ("thumbnail", "thumbnail.png")):
         if key not in assets:
             continue
         got = file_fields(download(public_url(f"{rel}/{name}"), stage / name))["file:checksum"]
         if got != assets[key].get("file:checksum"):
-            fail(f"the published {name} does not match its collection.json (a partial publish?)")
-    if "thumbnail" in assets and file_fields(tracked_files[1])["file:checksum"] != assets["thumbnail"]["file:checksum"]:
-        fail("the committed thumbnail.png does not match its collection.json")
+            fail(f"the published {name} does not match the published collection.json (a partial publish?)")
+    own = tracked.get("assets", {}).get("thumbnail")
+    if own and file_fields(tracked_files[1])["file:checksum"] != own.get("file:checksum"):
+        fail("the committed thumbnail.png does not match the committed collection.json")
     return stage / "items.parquet"
+
+
+def published_inventory() -> set[str]:
+    """year/event-id of every collection the published root and year catalogs link."""
+    out = set()
+    for link in published_json("catalog.json").get("links", []):
+        if link.get("rel") != "child":
+            continue
+        year = link["href"].strip("./").split("/")[0]
+        for c in published_json(f"{year}/catalog.json").get("links", []):
+            if c.get("rel") == "child":
+                out.add(f"{year}/{c['href'].strip('./').split('/')[0]}")
+    return out
 
 
 def adopt_published(eid: str, year: str, staged: Path) -> Path:
@@ -569,6 +592,10 @@ def main() -> int:
     ap.add_argument("--events", help="comma-separated collection ids to rebuild (default: all)")
     ap.add_argument("--from-published", action="store_true",
                     help="rebuild every tracked collection from its published items.parquet")
+    ap.add_argument("--strict", action="store_true",
+                    help="with --from-published or --fill-from-published: the published collections must "
+                         "equal the committed ones, and (--from-published) the published root must list "
+                         "exactly the committed events")
     ap.add_argument("--fill-from-published", action="store_true",
                     help="build from work/items, and rebuild each tracked collection that has no "
                          "work/items file (an event still being probed) from its published items.parquet")
@@ -607,7 +634,13 @@ def main() -> int:
             local = {p.stem for p in ITEMS_DIR.glob("*.parquet")}
             fallback = [eid for eid in tracked if eid not in local]
     # Every publication is checked before any event is written.
-    staged = {eid: verify_publication(eid, tracked[eid][1]) for eid in fallback}
+    if args.from_published and args.strict:
+        committed_set = {f"{year}/{eid}" for eid, (_prefix, year) in tracked.items()}
+        live = published_inventory()
+        if live != committed_set:
+            sys.exit("the published catalog and git list different events: published only: "
+                     f"{sorted(live - committed_set) or 'none'}; committed only: {sorted(committed_set - live) or 'none'}")
+    staged = {eid: verify_publication(eid, tracked[eid][1], args.strict) for eid in fallback}
     sources += [(tracked[eid][0], adopt_published(eid, tracked[eid][1], staged[eid]), True) for eid in fallback]
     if not sources:
         sys.exit("nothing to assemble")

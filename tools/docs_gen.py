@@ -57,11 +57,20 @@ COLUMN_DOCS = {
 }
 
 
-def items_columns(parquet: Path) -> list[dict]:
+PLACEHOLDER_DATETIME = ("January 1 of the folder's year at 12:00 UTC for every tile: NOAA's placeholder for "
+                        "this baseline, not an acquisition date. It does not order the tiles.")
+
+
+def placeholder_dated(items: list[dict]) -> bool:
+    """Every tile dated January 1: NOAA's placeholder (the pre-event baselines)."""
+    return all(i["properties"]["datetime"][5:10] == "01-01" for i in items)
+
+
+def items_columns(parquet: Path, placeholder: bool = False) -> list[dict]:
     schema = pq.read_schema(parquet)
     out = []
     for field in schema:
-        desc = COLUMN_DOCS.get(field.name)
+        desc = PLACEHOLDER_DATETIME if placeholder and field.name == "datetime" else COLUMN_DOCS.get(field.name)
         if desc is None:
             raise KeyError(f"items.parquet column {field.name!r} has no description in docs_gen.COLUMN_DOCS")
         out.append({"name": field.name, "type": str(field.type).split("<")[0], "description": desc})
@@ -208,8 +217,9 @@ def collection_docs(prefix: str, title: str, meta: dict, doc: dict, items: list[
     masks = Counter(i["properties"].get("eri:mask") for i in items)
     if masks.get("none"):
         limits.append(f"{masks['none']:,} tiles have no mask: no alpha band, no nodata value and no mask "
-                      "band. Black pixels around the imaged area read as data. This mirror's overview treats "
-                      "pure black as transparent in these tiles.")
+                      "band. Black pixels around the imaged area read as data."
+                      + (" This mirror's overview treats pure black as transparent in these tiles."
+                         if "overview" in doc["assets"] else ""))
     if masks.get("nodata"):
         limits.append(f"{masks['nodata']:,} tiles declare nodata "
                       f"{', '.join(sorted({format(i['properties']['eri:nodata'], 'g') for i in items if i['properties'].get('eri:mask') == 'nodata'}))}. "
@@ -230,9 +240,12 @@ def collection_docs(prefix: str, title: str, meta: dict, doc: dict, items: list[
     if georef.get("none"):
         limits.append(f"{georef['none']:,} tiles are oblique photos with no geotransform "
                       "(`eri:georeferencing` = none). Their footprints are NOAA's approximate bounding boxes; "
-                      "they are not map-projected and the overview leaves them out.")
+                      "they are not map-projected"
+                      + (", and the overview leaves them out." if "overview" in doc["assets"] else
+                         ". With no map-projected tile, the event has no overview; its thumbnail draws the "
+                         "footprints."))
     srcs = Counter(i["properties"]["eri:date_source"] for i in items)
-    if all(i["properties"]["datetime"][5:10] == "01-01" for i in items):
+    if placeholder_dated(items):
         limits.append("Every tile is dated January 1. That is NOAA's placeholder date for this baseline "
                       "collection, not an acquisition date.")
     elif srcs.get("flight-name"):
@@ -265,6 +278,33 @@ def collection_docs(prefix: str, title: str, meta: dict, doc: dict, items: list[
         if meta.get("purpose"):
             intro += f" NOAA's viewer page for the event says: \"{meta['purpose']}\""
     gsd_col = ", gsd" if any(i["properties"].get("gsd") for i in items) else ""
+    if placeholder_dated(items):
+        # Every date is NOAA's January 1 placeholder: nothing orders the tiles.
+        point_intro = ("The tiles that cover one point, with their URLs. Every tile carries the same placeholder "
+                       "date, so this lists candidates by flight and does not say which is newest:")
+        point_order = '"eri:flight", id'
+        recipe = f"""## Recipe: the tiles at a point
+
+The dates are NOAA's January 1 placeholder, so they cannot pick the newest tile. List every candidate
+and choose by flight (`eri:flight`) or by reading the pixels:
+
+```sql
+SELECT id, "eri:flight", assets.image.href AS url{gsd_col}
+FROM read_parquet('{url}')
+WHERE ST_Intersects(geometry, ST_Point({px}, {py}))
+ORDER BY "eri:flight", id;
+```"""
+    else:
+        point_intro = "The tiles that cover one point, newest first, with their URLs:"
+        point_order = "datetime DESC"
+        recipe = f"""## Recipe: the newest tile at a point
+
+```sql
+SELECT id, "eri:flight", datetime, assets.image.href AS url{gsd_col}
+FROM read_parquet('{url}')
+WHERE ST_Intersects(geometry, ST_Point({px}, {py}))
+ORDER BY datetime DESC LIMIT 1;
+```"""
     files = [f"- `items.parquet`: the item index (stac-geoparquet), one row per tile: <{url}>"]
     if "overview" in doc["assets"]:
         files.append("- `overview.tif`: an RGBA overview mosaic built from the tiles' internal overviews, "
@@ -307,13 +347,13 @@ FROM read_parquet('{url}')
 GROUP BY 1 ORDER BY 1;
 ```
 
-The tiles that cover one point, newest first, with their URLs:
+{point_intro}
 
 ```sql
 SELECT id, datetime, assets.image.href AS url
 FROM read_parquet('{url}')
 WHERE ST_Intersects(geometry, ST_Point({px}, {py}))
-ORDER BY datetime DESC;
+ORDER BY {point_order};
 ```
 
 ```sql
@@ -377,14 +417,7 @@ mixing tiles of different CRSs.
 
 {quirks}
 
-## Recipe: the newest tile at a point
-
-```sql
-SELECT id, "eri:flight", datetime, assets.image.href AS url{gsd_col}
-FROM read_parquet('{url}')
-WHERE ST_Intersects(geometry, ST_Point({px}, {py}))
-ORDER BY datetime DESC LIMIT 1;
-```
+{recipe}
 
 ## Related collections
 

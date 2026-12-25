@@ -40,13 +40,13 @@ FROM read_parquet('https://data.source.coop/portolan-mirrors/noaa-eri/2022/pre-e
 GROUP BY 1 ORDER BY 1;
 ```
 
-The tiles that cover one point, newest first, with their URLs:
+The tiles that cover one point, with their URLs. Every tile carries the same placeholder date, so this lists candidates by flight and does not say which is newest:
 
 ```sql
 SELECT id, datetime, assets.image.href AS url
 FROM read_parquet('https://data.source.coop/portolan-mirrors/noaa-eri/2022/pre-event-2022/items.parquet')
 WHERE ST_Intersects(geometry, ST_Point(-64.5563, 17.7437))
-ORDER BY datetime DESC;
+ORDER BY "eri:flight", id;
 ```
 
 ```sql

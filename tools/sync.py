@@ -171,7 +171,13 @@ def main() -> int:
                     help="hash at most about this many GB of tiles this run (0: none)")
     ap.add_argument("--hash-minutes", type=float, default=150, help="stop hashing after this long")
     ap.add_argument("--probe-minutes", type=float, default=60, help="stop probing after this long")
+    ap.add_argument("--compact-state-only", action="store_true",
+                    help="only write work/sync/ from the current work/ (for publishing a build by hand)")
     args = ap.parse_args()
+    if args.compact_state_only:
+        compact_state(duckdb.connect())
+        print(f"state written to {SYNC}; upload it with tools/publish_state.py after the catalog")
+        return 0
 
     run("list_bucket.py")
     had_state = True
@@ -213,7 +219,7 @@ def main() -> int:
     # its tiles signature changes (bump RENDERER there to redraw them all).
     run("overview.py", "--skip-published")
     run("thumbnail.py", ok=(0, 2))  # 2: a failed coverage gate keeps the old image, or none
-    run("assemble.py", "--fill-from-published")
+    run("assemble.py", "--fill-from-published", "--strict")
     compact_state(con)
     report["unprobed_after"], report["unhashed_after"] = backlog(con)
     DIFF.write_text(json.dumps(report, indent=1) + "\n")

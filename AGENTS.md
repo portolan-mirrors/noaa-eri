@@ -59,33 +59,36 @@ source (the AWS registry entry, NOAA's viewer pages) or computed from the items.
 ### Rebuild
 
 ```bash
-uv venv .venv && uv pip install --python .venv/bin/python -r requirements.txt
-.venv/bin/python tools/list_bucket.py            # anonymous listing, ~3 min
-.venv/bin/python tools/probe.py --workers 24     # GeoTIFF header of every tile; slow from one machine
-.venv/bin/python tools/hash_assets.py --budget-gb 300   # sha256 of tiles; 20 TB in all
-curl -so work/upstream/noaa_eri_stac.parquet https://noaa-eri-pds.s3.amazonaws.com/noaa_eri_stac.parquet
-.venv/bin/python tools/build_items.py            # work/items/<event>.parquet, ~40 s
-.venv/bin/python tools/overview.py --workers 32  # work/overviews/<event>.tif, ~1 h for all events
-.venv/bin/python tools/thumbnail.py              # catalog/<year>/<event>/thumbnail.png
-.venv/bin/python tools/assemble.py               # the tree, ~2 min, about 470,000 files
-.venv/bin/python tests/test_tools.py             # offline tests of the bucket tools
-.venv/bin/python tests/test_items_index.py       # every collection has a matching items.parquet
-python3 tests/run_all.py                         # the gates (rashid, stac-node-validator, links)
+uv venv .venv && uv pip install --python .venv/bin/python -r requirements.txt 'rashid>=0.5.2,<0.6.0'
+npm install --global stac-node-validator@2.0.0   # the versions CI uses (.github/workflows/ci.yml)
+export PATH="$PWD/.venv/bin:$PATH"
+python tools/list_bucket.py            # anonymous listing, ~3 min
+python tools/probe.py --workers 24     # GeoTIFF header of every tile; slow from one machine
+python tools/hash_assets.py --budget-gb 300   # sha256 of up to 300 GB of tiles, see below
+mkdir -p work/upstream
+curl -fsSo work/upstream/noaa_eri_stac.parquet https://noaa-eri-pds.s3.amazonaws.com/noaa_eri_stac.parquet
+python tools/build_items.py            # work/items/<event>.parquet, ~40 s
+python tools/overview.py --workers 32  # work/overviews/<event>.tif, ~1 h for all events
+python tools/thumbnail.py              # catalog/<year>/<event>/thumbnail.png
+python tools/assemble.py               # the tree, ~2 min, about 470,000 files
+python tests/run_all.py                # every gate: tool tests, index, links, publish, STAC, rashid
 ```
 
-`backfill.yml` runs `probe.py` or `hash_assets.py` over 32 shards on GitHub-hosted runners, for a
-first build. Download its artifacts into `work/probe/` or `work/checksums/`. To check the tracked
-files against the published catalog without the work data, run
-`tools/assemble.py --from-published`, which downloads each event's published `items.parquet`, and
-then `git diff`.
+`probe.py` and `hash_assets.py` exit 3 when they stop at a time or byte budget with work left; run
+them again to resume. All 20.13 TB take many runs from one machine: for a first build, run
+`backfill.yml`, which runs `probe.py` or `hash_assets.py` over 32 shards on GitHub-hosted runners,
+and download its artifacts into `work/probe/` or `work/checksums/`. A build with tiles left unhashed
+publishes them without `file:checksum`. To check the tracked files against the published catalog
+without the work data, run `python tools/assemble.py --from-published`, which downloads each
+event's published `items.parquet`, and then `git status catalog/`.
 
 ### Decisions
 
 - One collection per NOAA event folder, under one catalog per year. Collection ids are the folder
   name with the year moved to the end (`2024_Hurricane_Helene` is `hurricane-helene-2024`), because
   a collection id must start with a letter.
-- Below each collection: one catalog per flight folder, then grid-cell catalogs so that no catalog
-  lists 20 or more items (PTL-CAT-001). Each event uses the coarsest grid from 1/4 to 1/256 degree
+- Below each collection: one catalog per flight folder, then grid-cell catalogs so that no cell
+  lists 20 or more items (PTL-CAT-001 counts non-catalog children only). Each event uses the coarsest grid from 1/4 to 1/256 degree
   that achieves this.
 - A tile is a GeoTIFF at `<event>/<flight>/<stem>.tif` whose stem is not the flight name. This
   rule reproduces NOAA's own index exactly and excludes `raw/`, `ortho-cogs/` and per-flight mosaics.
@@ -106,12 +109,18 @@ then `git diff`.
 `sync.yml` runs daily: see [README.md](README.md#how-this-mirror-stays-current) and
 `tools/sync.py`. The state is in the bucket under `sync/` (`listing.parquet`, `probe.parquet`,
 `checksums.parquet`) and is uploaded by `tools/publish_state.py` only after the catalog publish
-succeeded. If a sync fails after publishing, rerun the commit job from the run page. Never edit the
+succeeded. If only the commit job failed, rerun that job from the run page. If the sync job failed
+at the publish, the published-query probe or the state upload, rerun the failed jobs: the rerun
+publishes again (unchanged files are skipped), then advances the state and commits. Never edit the
 state files by hand; delete one to make the next run redo its work.
 
 ### Publishing by hand
 
+After a full rebuild, write the sync state from the same `work/`, then publish the catalog and
+only then the state:
+
 ```bash
+.venv/bin/python tools/sync.py --compact-state-only   # work/sync/ from this build's work/
 eval "$(~/.cargo/bin/source-coop creds --format env)"
 env -u AWS_PROFILE .venv/bin/python tools/publish.py --via-proxy --confirm
 env -u AWS_PROFILE .venv/bin/python tools/publish_state.py --via-proxy --confirm   # after the catalog
