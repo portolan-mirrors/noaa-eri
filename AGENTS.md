@@ -139,13 +139,15 @@ the catalog, commit, and only then upload the state, as the workflow does:
 (
   set -euo pipefail   # a failed step stops the rest: never upload state for an unpublished catalog
   .venv/bin/python tools/sync.py --compact-state-only   # work/sync/ from this build's work/
-  creds="$(~/.cargo/bin/source-coop creds --format env)"   # an assignment, so a failure stops here
-  eval "$creds"
-  env -u AWS_PROFILE .venv/bin/python tools/publish_state.py --via-proxy --confirm --mark-pending  # --init the first time
-  env -u AWS_PROFILE .venv/bin/python tools/publish.py --via-proxy --confirm
+  # Source Coop credentials last about an hour and a full publish takes longer: use a
+  # credential_process profile, which boto3 refreshes, not exported keys.
+  export AWS_CONFIG_FILE="$PWD/work/aws-source-coop.config" AWS_PROFILE=source-coop
+  printf '[profile source-coop]\ncredential_process = %s creds\n' ~/.cargo/bin/source-coop > "$AWS_CONFIG_FILE"
+  .venv/bin/python tools/publish_state.py --via-proxy --confirm --mark-pending  # --init the first time
+  .venv/bin/python tools/publish.py --via-proxy --confirm
   git add catalog
   git diff --cached --quiet || git commit -m "chore(catalog): publish by hand"
   git push
-  env -u AWS_PROFILE .venv/bin/python tools/publish_state.py --via-proxy --confirm
+  .venv/bin/python tools/publish_state.py --via-proxy --confirm
 )
 ```
