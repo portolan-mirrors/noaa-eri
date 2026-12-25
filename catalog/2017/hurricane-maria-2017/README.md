@@ -1,0 +1,80 @@
+# Hurricane Maria (2017): NOAA emergency response imagery
+
+[Open in data browser](https://browser.portolan-sdi.org/#/external/data.source.coop/portolan-mirrors/noaa-eri/2017/hurricane-maria-2017/collection.json) · [Source repository](https://github.com/portolan-mirrors/noaa-eri) · [Report a problem](https://github.com/portolan-mirrors/noaa-eri/issues) · [Hosting repository](https://source.coop/portolan-mirrors/noaa-eri)
+
+Imagery NOAA's National Geodetic Survey flew after Hurricane Maria (2017) to support emergency response. NOAA's viewer page for the event says: "This imagery was acquired by the NOAA Remote Sensing Division to support NOAA homeland security and emergency response requirements."
+
+This collection holds 590 tiles (36.9 GB) from 8 flights on
+5 days from 2017-09-22 to 2017-09-26, within longitude -66.950 to -64.550
+and latitude 17.650 to 18.500. Each item is one tile; its asset links the GeoTIFF in place in
+NOAA's bucket. Nothing is copied. Read the [agent guide](AGENTS.md) before querying.
+
+## Flights
+
+| Flight | Dates | Tiles | Size | Compression | COG | Median GSD | CRS |
+|---|---|---:|---:|---|---:|---:|---|
+| [20170922a_RGB](https://browser.portolan-sdi.org/#/external/data.source.coop/portolan-mirrors/noaa-eri/2017/hurricane-maria-2017/20170922a-rgb/catalog.json) | 2017-09-22 | 82 | 1.7 GB | jpeg | 82 | 15 cm | EPSG:4326 |
+| [20170923a_RGB](https://browser.portolan-sdi.org/#/external/data.source.coop/portolan-mirrors/noaa-eri/2017/hurricane-maria-2017/20170923a-rgb/catalog.json) | 2017-09-23 | 44 | 3.6 GB | jpeg | 44 | 15 cm | EPSG:4326 |
+| [20170923b_RGB](https://browser.portolan-sdi.org/#/external/data.source.coop/portolan-mirrors/noaa-eri/2017/hurricane-maria-2017/20170923b-rgb/catalog.json) | 2017-09-23 | 38 | 3.3 GB | jpeg | 38 | 15 cm | EPSG:4326 |
+| [20170924a_RGB](https://browser.portolan-sdi.org/#/external/data.source.coop/portolan-mirrors/noaa-eri/2017/hurricane-maria-2017/20170924a-rgb/catalog.json) | 2017-09-24 | 70 | 4.1 GB | jpeg | 70 | 15 cm | EPSG:4326 |
+| [20170924b_RGB](https://browser.portolan-sdi.org/#/external/data.source.coop/portolan-mirrors/noaa-eri/2017/hurricane-maria-2017/20170924b-rgb/catalog.json) | 2017-09-24 | 164 | 10.5 GB | jpeg | 164 | 15 cm | EPSG:4326 |
+| [20170925a_RGB](https://browser.portolan-sdi.org/#/external/data.source.coop/portolan-mirrors/noaa-eri/2017/hurricane-maria-2017/20170925a-rgb/catalog.json) | 2017-09-25 | 48 | 3.9 GB | jpeg | 48 | 15 cm | EPSG:4326 |
+| [20170926a_RGB](https://browser.portolan-sdi.org/#/external/data.source.coop/portolan-mirrors/noaa-eri/2017/hurricane-maria-2017/20170926a-rgb/catalog.json) | 2017-09-26 | 101 | 6.8 GB | jpeg | 101 | 15 cm | EPSG:4326 |
+| [20170926b_RGB](https://browser.portolan-sdi.org/#/external/data.source.coop/portolan-mirrors/noaa-eri/2017/hurricane-maria-2017/20170926b-rgb/catalog.json) | 2017-09-26 | 43 | 2.9 GB | jpeg | 43 | 15 cm | EPSG:4326 |
+
+GSD is the ground sample distance, computed from the pixel size. CRS is the one each file declares, or the
+inferred zone for files that declare none.
+
+## Files
+
+- `items.parquet`: the item index (stac-geoparquet), one row per tile: <https://data.source.coop/portolan-mirrors/noaa-eri/2017/hurricane-maria-2017/items.parquet>
+- `overview.tif`: an RGBA overview mosaic built from the tiles' internal overviews, for browsing only.
+- `thumbnail.png`: the overview over a basemap, framed 3:2, with an orange halo around the imagery so that thin flight lines show.
+
+## Quickstart
+
+Tiles and gigabytes per flight, from the published index:
+
+```sql
+INSTALL spatial; LOAD spatial;
+SELECT "eri:flight" AS flight, count(*) AS tiles,
+       round(sum(assets.image."file:size") / 1e9, 1) AS gb
+FROM read_parquet('https://data.source.coop/portolan-mirrors/noaa-eri/2017/hurricane-maria-2017/items.parquet')
+GROUP BY 1 ORDER BY 1;
+```
+
+The tiles that cover one point, newest first, with their URLs:
+
+```sql
+SELECT id, datetime, assets.image.href AS url
+FROM read_parquet('https://data.source.coop/portolan-mirrors/noaa-eri/2017/hurricane-maria-2017/items.parquet')
+WHERE ST_Intersects(geometry, ST_Point(-64.5625, 17.7375))
+ORDER BY datetime DESC;
+```
+
+```sql
+-- claim check: the index holds 590 tiles
+SELECT count(*) FROM read_parquet('https://data.source.coop/portolan-mirrors/noaa-eri/2017/hurricane-maria-2017/items.parquet') HAVING count(*) <> 590;
+```
+
+```sql
+-- claim check: every tile is a cloud-optimized GeoTIFF
+SELECT id FROM read_parquet('https://data.source.coop/portolan-mirrors/noaa-eri/2017/hurricane-maria-2017/items.parquet')
+WHERE NOT "eri:cog";
+```
+
+## Known limitations
+
+- 590 tiles use lossy JPEG compression inside the GeoTIFF.
+- NOAA's viewer page states: "The data provided on this site is for informational and planning purposes only. Absolutely no accuracy or completeness guarantee is implied or intended."
+
+## License
+
+U.S. federal government work, in the public domain in the United States. NOAA's terms on the [Registry of Open Data on AWS](https://registry.opendata.aws/noaa-eri/) say the data "are open to the public and can be used as desired". NOAA requests attribution for unaltered data and asks that no one state or imply NOAA endorsement, or present modified data as original NOAA data. The STAC `license` field is `other`, with links to those terms.
+
+## Source and provenance
+
+Produced by the NOAA National Geodetic Survey, Remote Sensing Division ([program page](https://www.ngs.noaa.gov/RSD/erp.shtml)).
+The tiles are under `s3://noaa-eri-pds/2017_Hurricane_Maria/`. NOAA's viewer for this event: <https://storms.ngs.noaa.gov/storms/maria/index.html>. This mirror's index is built from the bucket
+listing and each tile's GeoTIFF header, and cross-checked against NOAA's own stac-geoparquet index
+(`https://noaa-eri-pds.s3.amazonaws.com/noaa_eri_stac.parquet`).

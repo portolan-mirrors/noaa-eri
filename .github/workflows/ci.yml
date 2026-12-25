@@ -1,5 +1,15 @@
 name: CI
 
+# The gates, on every pull request and every push to main.
+#
+# The checkout holds the tracked metadata only: the root, year and
+# collection documents and thumbnails. The flight and cell catalogs, the
+# item JSON and each event's items.parquet are generated, so this rebuilds
+# them from the published items.parquet files (tools/assemble.py
+# --from-published) and then checks two things: the rebuild reproduces
+# every tracked file (git diff), and the full tree of about 470,000 files
+# passes rashid, stac-node-validator and the link gate.
+
 on:
   push:
     branches: [main]
@@ -11,35 +21,44 @@ permissions:
 jobs:
   gates:
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
-          python-version: "3.15"
+          python-version: "3.13"
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: "26"
           package-manager-cache: false
 
-      # Keep this range aligned with tests/test_conformance.py. Take patch
-      # releases within the reviewed rule set; review the next minor first.
-      - name: Install the validators
+      # Keep the rashid range aligned with tests/test_conformance.py. Take
+      # patch releases within the reviewed rule set; review the next minor
+      # first.
+      - name: Install the tooling and validators
         run: |
-          python -m pip install 'rashid>=0.5.2,<0.6.0'
+          set -euo pipefail
+          python -m pip install --quiet -r requirements.txt 'rashid>=0.5.2,<0.6.0' pyflakes
           npm install --global stac-node-validator@2.0.0
 
       - name: Lint the tooling
-        run: |
-          python -m pip install pyflakes
-          pyflakes tools/*.py tests/*.py
+        run: pyflakes tools/*.py tests/*.py
 
-      - name: Offline tests of the bucket tools
+      - name: Rebuild the generated tree from the published indexes
+        run: python tools/assemble.py --from-published
+
+      # A difference means the tracked files and the published catalog have
+      # drifted apart: a sync published without committing, or a change
+      # here was not followed by a rebuild.
+      - name: The rebuild reproduces every tracked file
         run: |
-          python -m pip install --quiet uv
-          uv run --no-project --python 3.13 --with-requirements requirements.txt \
-            python tests/test_tools.py
+          set -euo pipefail
+          git status --short -- catalog/
+          git diff --stat --exit-code -- catalog/
 
       # CI_LIGHT exempts asset hrefs with a data suffix from the link check.
       # The checkout holds the metadata and not the bytes. Structural links
@@ -47,4 +66,4 @@ jobs:
       - name: Catalog gates
         env:
           CI_LIGHT: "1"
-        run: python3 tests/run_all.py
+        run: python tests/run_all.py

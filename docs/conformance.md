@@ -29,15 +29,14 @@ means. Review the new rules before you raise the bounds.
 
 ## Accepted deviations
 
-None.
+No error is accepted: `ACCEPTED` in `tests/test_conformance.py` is empty.
 
-<!--
-When you accept one, add a row and a section explaining it, like this:
+## Known warnings
 
-| Rule | Where | Why accepted | Tracking |
+| Rule | Where | Why | Tracking |
 |---|---|---|---|
-| PTL-VIZ-001 | all thumbnails | WebP is not yet permitted; the size saving is 4x | portolan-spec#121 |
+| PTL-VIZ-007 | `2014/hurricane-arthur-2014/collection.json` | Every tile of Hurricane Arthur (2014) is an oblique photo with an identity geotransform and no CRS, so there is nothing to mosaic into an overview. The collection's thumbnail draws the footprints from NOAA's index instead. | Upstream: NOAA has published no map-projected version of these frames. |
 
-Then add the rule id to ACCEPTED in tests/test_conformance.py. Both, or
-neither.
--->
+`tools/sync.py` and the gates leave a tile's `file:checksum` out until `tools/hash_assets.py` has
+read it. While a new event is being hashed, its items raise PTL-AST-003 warnings; the sync clears them
+on later runs (300 GB per run by default).

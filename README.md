@@ -1,97 +1,49 @@
-# Portolan Catalog Template
+# NOAA Emergency Response Imagery (Portolan mirror)
 
-A starting point for a [Portolan](https://www.portolan-sdi.org/) catalog whose
-metadata lives in git. Click **Use this template**, work through
-[SETUP.md](SETUP.md), and you have a repository whose CI validates every change
-before it publishes.
+The git-backed source of a [Portolan](https://www.portolan-sdi.org/) catalog of the imagery NOAA's
+National Geodetic Survey flies after hurricanes, floods and tornadoes, in the public bucket
+[`s3://noaa-eri-pds`](https://registry.opendata.aws/noaa-eri/) (us-east-1).
 
-**`catalog/` is the published catalog.** Everything in it is published.
-Everything outside it never is. That boundary is the whole publish contract,
-and `tools/publish.py` has no flag or config key that widens it.
+- Catalog: <https://data.source.coop/portolan-mirrors/noaa-eri/catalog.json>
+- Browse: <https://browser.portolan-sdi.org/#/external/data.source.coop/portolan-mirrors/noaa-eri/catalog.json>
+- Hosting: <https://source.coop/portolan-mirrors/noaa-eri>
+- Request: [portolan-data#167](https://github.com/portolan-sdi/portolan-data/issues/167)
 
-## Three kinds of file
+One collection per NOAA event folder, grouped by year, with one STAC item per orthorectified tile and
+a stac-geoparquet index (`items.parquet`) per event. The tiles are never copied: every item links its
+GeoTIFF in place in NOAA's bucket. Each event with map-projected tiles also has a small overview COG,
+built from the tiles' internal overviews, and a thumbnail.
 
-| Kind | Where | Example |
-|---|---|---|
-| Tracked and published | inside `catalog/` | STAC JSON, `README.md`, `AGENTS.md`, thumbnails, logos |
-| Tracked, never published | outside `catalog/` | `tools/`, `tests/`, `docs/`, this README, `catalog.publish.yaml` |
-| Neither | gitignored | GeoParquet, COGs, PMTiles, credentials |
+The catalog's own [README](catalog/README.md) and [agent guide](catalog/AGENTS.md) are what readers
+see. This file and [AGENTS.md](AGENTS.md) are for maintainers.
 
-The data lives in object storage next to the published metadata. The
-repository references it by URL and never stores it.
+## How this mirror stays current
 
-## Layout
+A scheduled GitHub Actions workflow ([`sync.yml`](.github/workflows/sync.yml)) runs daily:
 
-| Path | What it is |
-|---|---|
-| `catalog/` | The published tree, synced 1:1 to object storage |
-| `catalog.publish.yaml` | Where it publishes, and under what public URL |
-| `tools/publish.py` | The sync. Dry run by default |
-| `tools/upload_data.py` | The data upload. Dry run by default |
-| `tests/` | The gates CI runs on every pull request |
-| `docs/conformance.md` | Any validator finding this catalog accepts, and why |
-| `SETUP.md` | The checklist. Delete it when you are done |
+1. It lists NOAA's bucket anonymously and compares the listing, on (key, size, ETag), with the one
+   the published catalog was built from. That listing, the GeoTIFF header of every tile and the
+   sha256 of every hashed tile are kept in the mirror's bucket under `sync/`, outside the catalog.
+2. With no new, replaced or removed object, no tile left to probe and no tile left to hash, it stops.
+   Nothing is rebuilt, published or committed.
+3. Otherwise it reads the header of each new tile, hashes up to 300 GB of unhashed tiles (the rest
+   wait for the next run), and rebuilds every event's items in seconds. Overviews and thumbnails are
+   rebuilt only for events whose set of tiles changed. A new NOAA event folder becomes a new
+   collection and appears in its year catalog and the root table without any edit here.
+4. It runs the same gates as CI on the rebuilt tree, publishes with `tools/publish.py` (which uploads
+   only files whose bytes changed), probes the published catalog, then advances the sync state.
+5. A second job, with no cloud credentials, commits the tracked files the rebuild changed (the
+   year and collection JSON, READMEs, AGENTS.md files and new thumbnails). A failure opens or updates
+   one "Scheduled sync failed" issue.
 
-## Publish
+Writes use the portolan-mirrors organization's OIDC role; the repository holds no secrets.
 
-```bash
-python3 tools/publish.py            # dry run: what would change
-python3 tools/publish.py --confirm  # upload; needs AWS credentials
-```
+## Rebuild by hand
 
-It never deletes. Removing a file from `catalog/` does not unpublish it, so
-delete the object yourself if that is what you meant.
+See [AGENTS.md](AGENTS.md#rebuild).
 
-## Upload the data
+## License and contact
 
-The data is too large for git, so it lives outside `catalog/`.
-`tools/upload_data.py` carries it to the same bucket prefix. Set `data_dir` in
-`catalog.publish.yaml` to the directory that holds it.
-
-```bash
-python3 tools/upload_data.py            # dry run: what would change
-python3 tools/upload_data.py --confirm  # upload; needs AWS credentials
-```
-
-Both scripts share one set of rules. `upload_data.py` imports the sentinel
-guard, the content types, the change detection, and the upload pool from
-`publish.py`. It changes one thing, the directory it walks. Only the suffixes
-in its allow-list upload, so staged scratch files stay out of the bucket.
-
-## Test
-
-```bash
-python3 tests/run_all.py
-```
-
-| Gate | What it checks |
-|---|---|
-| `test_setup.py` | Template placeholders are all edited, or all untouched |
-| `test_links.py` | Every relative link and asset href resolves |
-| `test_publish.py` | Nothing outside `catalog/` can be uploaded |
-| `test_upload_data.py` | Only staged files with an allowed suffix upload |
-| `test_stac_valid.py` | Valid STAC 1.1.0 and declared extensions, via `stac-node-validator` |
-| `test_conformance.py` | Portolan conformance, via `rashid` |
-
-Both validator gates fail when their tools are absent. CI installs both.
-For local runs, install them first (Node.js 22.12.0 or newer is required):
-
-```bash
-python -m pip install 'rashid>=0.5.2,<0.6.0'
-npm install --global stac-node-validator@2.0.0
-```
-
-## What this template does not decide
-
-How a published catalog points back at the repository that maintains it. Three
-encodings are in use across real catalogs and none is standardized, so this
-template ships none of them rather than freezing one in by default. The
-tradeoffs are in
-[portolan-spec#145](https://github.com/portolan-sdi/portolan-spec/issues/145)
-and in the
-[git-backed catalogs guidance](https://github.com/portolan-sdi/portolan-spec/blob/main/specs/best-practices/git-backed-catalogs.md).
-
-## License
-
-Apache-2.0, covering the tooling in this repository. The data you catalog
-carries its own license, which belongs in `catalog/README.md`.
+The tooling in this repository is under the [LICENSE](LICENSE) file. The imagery and NOAA's metadata
+are U.S. federal government works; see the catalog README's License section for NOAA's terms.
+Maintainer: nissim@radiant.earth. Report problems in [issues](https://github.com/portolan-mirrors/noaa-eri/issues).

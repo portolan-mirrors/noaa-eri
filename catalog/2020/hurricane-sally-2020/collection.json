@@ -1,0 +1,413 @@
+{
+ "type": "Collection",
+ "stac_version": "1.1.0",
+ "stac_extensions": [
+  "https://schemas.portolan-sdi.org/portolan/v0.3.0/schema.json",
+  "https://stac-extensions.github.io/item-assets/v1.0.0/schema.json",
+  "https://stac-extensions.github.io/projection/v2.0.0/schema.json",
+  "https://stac-extensions.github.io/file/v2.1.0/schema.json",
+  "https://stac-extensions.github.io/table/v1.2.0/schema.json"
+ ],
+ "id": "hurricane-sally-2020",
+ "title": "Hurricane Sally (2020): NOAA emergency response imagery",
+ "description": "Aerial imagery NOAA flew after Hurricane Sally (2020): 1,948 tiles from 8 flights dated 2020-09-18 to 2020-09-21 (40.3 GB). Each item links one GeoTIFF in place in NOAA's public bucket s3://noaa-eri-pds/2020_Hurricane_Sally/. Read the agent guide before querying.",
+ "keywords": [
+  "aerial imagery",
+  "orthoimagery",
+  "emergency response",
+  "NOAA",
+  "hurricane"
+ ],
+ "license": "other",
+ "providers": [
+  {
+   "name": "NOAA National Geodetic Survey, Remote Sensing Division",
+   "roles": [
+    "producer",
+    "processor"
+   ],
+   "url": "https://www.ngs.noaa.gov/RSD/erp.shtml",
+   "description": "Acquires the emergency response imagery, orthorectifies and tiles it, and publishes it."
+  },
+  {
+   "name": "NOAA Open Data Dissemination (NODD) on AWS",
+   "roles": [
+    "licensor"
+   ],
+   "url": "https://registry.opendata.aws/noaa-eri/",
+   "description": "Serves the imagery from the public bucket s3://noaa-eri-pds (us-east-1) and sets its terms of use (the License section of the registry page). This catalog's one host is Portolan Mirrors, which serves the metadata; the tiles stay in NOAA's bucket."
+  },
+  {
+   "name": "Portolan Mirrors",
+   "roles": [
+    "host"
+   ],
+   "url": "https://source.coop/portolan-mirrors/noaa-eri",
+   "email": "nissim@radiant.earth",
+   "description": "Maintains this catalog's STAC metadata, item indexes, overviews and documentation. The imagery stays in NOAA's bucket."
+  }
+ ],
+ "extent": {
+  "spatial": {
+   "bbox": [
+    [
+     -88.1001,
+     30.0249,
+     -85.4499,
+     30.5751
+    ]
+   ]
+  },
+  "temporal": {
+   "interval": [
+    [
+     "2020-09-18T12:00:00Z",
+     "2020-09-21T12:00:00Z"
+    ]
+   ]
+  }
+ },
+ "summaries": {
+  "eri:flight": [
+   "20200918a_RGB",
+   "20200918b_NIR",
+   "20200918c_RGB",
+   "20200918d_NIR",
+   "20200919a_RGB",
+   "20200920a_RGB",
+   "20200920b_RGB",
+   "20200921a_RGB"
+  ],
+  "eri:georeferencing": [
+   "full"
+  ],
+  "eri:cog": [
+   true
+  ],
+  "eri:compression": [
+   "jpeg"
+  ],
+  "proj:code": [
+   "EPSG:4326"
+  ],
+  "gsd": {
+   "minimum": 0.139,
+   "maximum": 0.14
+  }
+ },
+ "item_assets": {
+  "image": {
+   "title": "Imagery tile (GeoTIFF)",
+   "description": "One NOAA tile, linked in place in s3://noaa-eri-pds. The media type says whether it is cloud-optimized.",
+   "roles": [
+    "data",
+    "visual"
+   ],
+   "type": "image/tiff; application=geotiff; profile=cloud-optimized"
+  }
+ },
+ "assets": {
+  "items": {
+   "href": "./items.parquet",
+   "type": "application/vnd.apache.parquet",
+   "title": "Item index (stac-geoparquet)",
+   "description": "Every item of this collection, one row per tile, in stac-geoparquet. Query this file rather than crawling the item JSON.",
+   "roles": [
+    "collection-mirror"
+   ],
+   "table:row_count": 1948,
+   "table:primary_geometry": "geometry",
+   "table:columns": [
+    {
+     "name": "type",
+     "type": "dictionary",
+     "description": "Always Feature."
+    },
+    {
+     "name": "stac_version",
+     "type": "dictionary",
+     "description": "STAC version of the item, 1.1.0."
+    },
+    {
+     "name": "stac_extensions",
+     "type": "list",
+     "description": "Schema URIs of the STAC extensions the item uses (projection, file)."
+    },
+    {
+     "name": "id",
+     "type": "string",
+     "description": "Item id: the tile's file stem, lowercased; prefixed with the flight id where two flights of the event share a stem. Unique within the collection."
+    },
+    {
+     "name": "gsd",
+     "type": "double",
+     "description": "Approximate ground sample distance in metres, from the pixel size at the tile centre."
+    },
+    {
+     "name": "proj:shape",
+     "type": "list",
+     "description": "Raster size as [rows, columns]."
+    },
+    {
+     "name": "links",
+     "type": "list",
+     "description": "Empty in the index; the item JSON carries the structural links."
+    },
+    {
+     "name": "assets",
+     "type": "struct",
+     "description": "The tile: assets.image with href (HTTPS URL in NOAA's bucket), type, title, description, roles, file:size and, once hashed, file:checksum (sha256 multihash)."
+    },
+    {
+     "name": "collection",
+     "type": "dictionary",
+     "description": "Collection id (the event)."
+    },
+    {
+     "name": "datetime",
+     "type": "timestamp[ms, tz=UTC]",
+     "description": "Acquisition day at 12:00 UTC. NOAA records the day, not the time; see eri:date_source."
+    },
+    {
+     "name": "proj:code",
+     "type": "string",
+     "description": "CRS the file declares, as EPSG:<code>; null when the file declares none."
+    },
+    {
+     "name": "proj:transform",
+     "type": "list",
+     "description": "Affine geotransform [a, b, c, d, e, f] in the file's CRS units."
+    },
+    {
+     "name": "eri:event",
+     "type": "string",
+     "description": "NOAA's event folder in the bucket, e.g. 2024_Hurricane_Helene."
+    },
+    {
+     "name": "eri:flight",
+     "type": "string",
+     "description": "NOAA's flight folder under the event, e.g. 20240927a_RGB. Join key to the flight subcatalogs."
+    },
+    {
+     "name": "eri:date_source",
+     "type": "string",
+     "description": "Where datetime comes from: noaa-index (NOAA's stac-geoparquet index) or flight-name (the YYYYMMDD that starts the flight folder)."
+    },
+    {
+     "name": "eri:georeferencing",
+     "type": "string",
+     "description": "full (the file declares a CRS and geotransform), transform-only (a UTM geotransform but no CRS in the file) or none (an oblique photo with no geotransform; footprint from NOAA's index)."
+    },
+    {
+     "name": "eri:cog",
+     "type": "bool",
+     "description": "True when GDAL's COG validator (rio-cogeo) accepts the file."
+    },
+    {
+     "name": "eri:compression",
+     "type": "string",
+     "description": "TIFF compression read from the header: jpeg, lzw, deflate, none and so on."
+    },
+    {
+     "name": "eri:overviews",
+     "type": "int64",
+     "description": "Number of internal overview levels in the file."
+    },
+    {
+     "name": "eri:bands",
+     "type": "int64",
+     "description": "Band count: 3 (RGB) or 4 (RGB plus an alpha band, by the file's color interpretation)."
+    },
+    {
+     "name": "eri:etag",
+     "type": "string",
+     "description": "The object's ETag in NOAA's bucket listing when this item was built. It changes when NOAA replaces the file. Most are multipart ETags, not MD5 checksums."
+    },
+    {
+     "name": "eri:mask",
+     "type": "string",
+     "description": "How GDAL masks the tile: alpha (by the alpha band), nodata (by eri:nodata, which then takes precedence over the alpha band), internal (by a mask band stored in the file) or none (every pixel valid)."
+    },
+    {
+     "name": "bbox",
+     "type": "struct",
+     "description": "Footprint bounding box (xmin, ymin, xmax, ymax)."
+    },
+    {
+     "name": "geometry",
+     "type": "binary",
+     "description": "Tile footprint, WGS 84 longitude and latitude. From the tile's own header where it declares a CRS, else from NOAA's index."
+    }
+   ],
+   "file:size": 287685,
+   "file:checksum": "12208b55fbbe845e4689722a91de948dad8a42fd34378519835cb51d133ed8a25570"
+  },
+  "overview": {
+   "href": "./overview.tif",
+   "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+   "title": "Overview mosaic (RGBA COG, WGS 84)",
+   "description": "Every map-projected tile of the event, read from the tiles' internal overviews and mosaicked at 0.001294 degree (2048 x 426 pixels), latest flight on top. A browsing aid, not for measurement: use the tiles.",
+   "roles": [
+    "visual",
+    "overview"
+   ],
+   "start_datetime": "2020-09-18T00:00:00Z",
+   "end_datetime": "2020-09-21T23:59:59Z",
+   "proj:code": "EPSG:4326",
+   "proj:shape": [
+    426,
+    2048
+   ],
+   "proj:transform": [
+    0.001294042968749999,
+    0.0,
+    -88.1001,
+    0.0,
+    -0.001294042968749999,
+    30.5751
+   ],
+   "eri:tiles_signature": "b5aa564aec528cf9b61dd7eb4c856863e32f607c75574e9544474309e6c064ac",
+   "file:size": 558209,
+   "file:checksum": "1220bb83fcc4401f2ed26e7a002ec2f430146571b2126a971e600a2cb5c54402f373"
+  },
+  "thumbnail": {
+   "href": "./thumbnail.png",
+   "type": "image/png",
+   "title": "Thumbnail",
+   "description": "The overview over a basemap, framed 3:2, with an orange halo around the imagery so that thin flight lines show.",
+   "roles": [
+    "thumbnail"
+   ],
+   "file:size": 63626,
+   "file:checksum": "1220abe76d7f67ade339574d765d9cc0795d67cbc2f5bfa58905215b14b023967f65"
+  }
+ },
+ "links": [
+  {
+   "rel": "root",
+   "href": "../../catalog.json",
+   "type": "application/json",
+   "title": "NOAA Emergency Response Imagery"
+  },
+  {
+   "rel": "parent",
+   "href": "../catalog.json",
+   "type": "application/json",
+   "title": "2020 events"
+  },
+  {
+   "rel": "describedby",
+   "href": "./README.md",
+   "type": "text/markdown",
+   "title": "Collection README"
+  },
+  {
+   "rel": "agents",
+   "href": "./AGENTS.md",
+   "type": "text/markdown",
+   "title": "Collection agent guide"
+  },
+  {
+   "rel": "license",
+   "href": "https://registry.opendata.aws/noaa-eri/",
+   "type": "text/html",
+   "title": "NOAA Open Data Dissemination terms (Registry of Open Data on AWS, License section)"
+  },
+  {
+   "rel": "license",
+   "href": "https://www.usa.gov/government-copyright",
+   "type": "text/html",
+   "title": "U.S. government works are not subject to copyright in the United States"
+  },
+  {
+   "rel": "via",
+   "href": "https://storms.ngs.noaa.gov/storms/sally/index.html",
+   "type": "text/html",
+   "title": "NOAA imagery viewer for Hurricane Sally (2020)"
+  },
+  {
+   "rel": "derived_from",
+   "href": "https://noaa-eri-pds.s3.amazonaws.com/index.html#2020_Hurricane_Sally/",
+   "type": "text/html",
+   "title": "NOAA bucket folder 2020_Hurricane_Sally/"
+  },
+  {
+   "rel": "child",
+   "href": "./20200918a-rgb/catalog.json",
+   "type": "application/json",
+   "title": "Flight 20200918a_RGB (98 tiles)"
+  },
+  {
+   "rel": "child",
+   "href": "./20200918b-nir/catalog.json",
+   "type": "application/json",
+   "title": "Flight 20200918b_NIR (747 tiles)"
+  },
+  {
+   "rel": "child",
+   "href": "./20200918c-rgb/catalog.json",
+   "type": "application/json",
+   "title": "Flight 20200918c_RGB (85 tiles)"
+  },
+  {
+   "rel": "child",
+   "href": "./20200918d-nir/catalog.json",
+   "type": "application/json",
+   "title": "Flight 20200918d_NIR (341 tiles)"
+  },
+  {
+   "rel": "child",
+   "href": "./20200919a-rgb/catalog.json",
+   "type": "application/json",
+   "title": "Flight 20200919a_RGB (196 tiles)"
+  },
+  {
+   "rel": "child",
+   "href": "./20200920a-rgb/catalog.json",
+   "type": "application/json",
+   "title": "Flight 20200920a_RGB (57 tiles)"
+  },
+  {
+   "rel": "child",
+   "href": "./20200920b-rgb/catalog.json",
+   "type": "application/json",
+   "title": "Flight 20200920b_RGB (15 tiles)"
+  },
+  {
+   "rel": "child",
+   "href": "./20200921a-rgb/catalog.json",
+   "type": "application/json",
+   "title": "Flight 20200921a_RGB (409 tiles)"
+  },
+  {
+   "rel": "alternate",
+   "href": "https://browser.portolan-sdi.org/#/external/data.source.coop/portolan-mirrors/noaa-eri/2020/hurricane-sally-2020/collection.json",
+   "type": "text/html",
+   "title": "Open in the data browser"
+  },
+  {
+   "rel": "vcs",
+   "href": "https://github.com/portolan-mirrors/noaa-eri",
+   "type": "text/html",
+   "title": "Source repository"
+  },
+  {
+   "rel": "issues",
+   "href": "https://github.com/portolan-mirrors/noaa-eri/issues",
+   "type": "text/html",
+   "title": "Report a problem"
+  },
+  {
+   "rel": "about",
+   "href": "https://source.coop/portolan-mirrors/noaa-eri",
+   "type": "text/html",
+   "title": "Hosting repository on Source Cooperative"
+  }
+ ],
+ "updated": "2026-12-25T01:03:54Z",
+ "eri:prefix": "2020_Hurricane_Sally",
+ "eri:grid": "1/64 degree",
+ "eri:bytes": 40298566129,
+ "eri:cog_tiles": 1948,
+ "eri:items_signature": "9a728c5f3b416f1d055cbbbe2665a660db81c63bffe08de869aad3628aca7524"
+}

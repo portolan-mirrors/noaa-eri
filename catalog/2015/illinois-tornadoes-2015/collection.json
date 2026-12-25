@@ -1,0 +1,364 @@
+{
+ "type": "Collection",
+ "stac_version": "1.1.0",
+ "stac_extensions": [
+  "https://schemas.portolan-sdi.org/portolan/v0.3.0/schema.json",
+  "https://stac-extensions.github.io/item-assets/v1.0.0/schema.json",
+  "https://stac-extensions.github.io/projection/v2.0.0/schema.json",
+  "https://stac-extensions.github.io/file/v2.1.0/schema.json",
+  "https://stac-extensions.github.io/table/v1.2.0/schema.json"
+ ],
+ "id": "illinois-tornadoes-2015",
+ "title": "2015 Illinois Tornadoes: NOAA emergency response imagery",
+ "description": "Aerial imagery NOAA flew after the 2015 Illinois Tornadoes: 171 tiles from 1 flight dated 2015-04-11 to 2015-04-11 (9.2 GB). Each item links one GeoTIFF in place in NOAA's public bucket s3://noaa-eri-pds/2015_Illinois_Tornadoes/. Read the agent guide before querying.",
+ "keywords": [
+  "aerial imagery",
+  "orthoimagery",
+  "emergency response",
+  "NOAA",
+  "tornado"
+ ],
+ "license": "other",
+ "providers": [
+  {
+   "name": "NOAA National Geodetic Survey, Remote Sensing Division",
+   "roles": [
+    "producer",
+    "processor"
+   ],
+   "url": "https://www.ngs.noaa.gov/RSD/erp.shtml",
+   "description": "Acquires the emergency response imagery, orthorectifies and tiles it, and publishes it."
+  },
+  {
+   "name": "NOAA Open Data Dissemination (NODD) on AWS",
+   "roles": [
+    "licensor"
+   ],
+   "url": "https://registry.opendata.aws/noaa-eri/",
+   "description": "Serves the imagery from the public bucket s3://noaa-eri-pds (us-east-1) and sets its terms of use (the License section of the registry page). This catalog's one host is Portolan Mirrors, which serves the metadata; the tiles stay in NOAA's bucket."
+  },
+  {
+   "name": "Portolan Mirrors",
+   "roles": [
+    "host"
+   ],
+   "url": "https://source.coop/portolan-mirrors/noaa-eri",
+   "email": "nissim@radiant.earth",
+   "description": "Maintains this catalog's STAC metadata, item indexes, overviews and documentation. The imagery stays in NOAA's bucket."
+  }
+ ],
+ "extent": {
+  "spatial": {
+   "bbox": [
+    [
+     -89.32509979,
+     41.774900123200005,
+     -88.7748995125,
+     42.2751001719
+    ]
+   ]
+  },
+  "temporal": {
+   "interval": [
+    [
+     "2015-04-11T12:00:00Z",
+     "2015-04-11T12:00:00Z"
+    ]
+   ]
+  }
+ },
+ "summaries": {
+  "eri:flight": [
+   "20150411a_RGB_NADIR_JpegTiles_GCS_NAD83"
+  ],
+  "eri:georeferencing": [
+   "full"
+  ],
+  "eri:cog": [
+   true
+  ],
+  "eri:compression": [
+   "jpeg"
+  ],
+  "proj:code": [
+   "EPSG:4269"
+  ],
+  "gsd": {
+   "minimum": 0.217,
+   "maximum": 0.217
+  }
+ },
+ "item_assets": {
+  "image": {
+   "title": "Imagery tile (GeoTIFF)",
+   "description": "One NOAA tile, linked in place in s3://noaa-eri-pds. The media type says whether it is cloud-optimized.",
+   "roles": [
+    "data",
+    "visual"
+   ],
+   "type": "image/tiff; application=geotiff; profile=cloud-optimized"
+  }
+ },
+ "assets": {
+  "items": {
+   "href": "./items.parquet",
+   "type": "application/vnd.apache.parquet",
+   "title": "Item index (stac-geoparquet)",
+   "description": "Every item of this collection, one row per tile, in stac-geoparquet. Query this file rather than crawling the item JSON.",
+   "roles": [
+    "collection-mirror"
+   ],
+   "table:row_count": 171,
+   "table:primary_geometry": "geometry",
+   "table:columns": [
+    {
+     "name": "type",
+     "type": "dictionary",
+     "description": "Always Feature."
+    },
+    {
+     "name": "stac_version",
+     "type": "dictionary",
+     "description": "STAC version of the item, 1.1.0."
+    },
+    {
+     "name": "stac_extensions",
+     "type": "list",
+     "description": "Schema URIs of the STAC extensions the item uses (projection, file)."
+    },
+    {
+     "name": "id",
+     "type": "string",
+     "description": "Item id: the tile's file stem, lowercased; prefixed with the flight id where two flights of the event share a stem. Unique within the collection."
+    },
+    {
+     "name": "gsd",
+     "type": "double",
+     "description": "Approximate ground sample distance in metres, from the pixel size at the tile centre."
+    },
+    {
+     "name": "proj:shape",
+     "type": "list",
+     "description": "Raster size as [rows, columns]."
+    },
+    {
+     "name": "links",
+     "type": "list",
+     "description": "Empty in the index; the item JSON carries the structural links."
+    },
+    {
+     "name": "assets",
+     "type": "struct",
+     "description": "The tile: assets.image with href (HTTPS URL in NOAA's bucket), type, title, description, roles, file:size and, once hashed, file:checksum (sha256 multihash)."
+    },
+    {
+     "name": "collection",
+     "type": "dictionary",
+     "description": "Collection id (the event)."
+    },
+    {
+     "name": "datetime",
+     "type": "timestamp[ms, tz=UTC]",
+     "description": "Acquisition day at 12:00 UTC. NOAA records the day, not the time; see eri:date_source."
+    },
+    {
+     "name": "proj:code",
+     "type": "string",
+     "description": "CRS the file declares, as EPSG:<code>; null when the file declares none."
+    },
+    {
+     "name": "proj:transform",
+     "type": "list",
+     "description": "Affine geotransform [a, b, c, d, e, f] in the file's CRS units."
+    },
+    {
+     "name": "eri:event",
+     "type": "string",
+     "description": "NOAA's event folder in the bucket, e.g. 2024_Hurricane_Helene."
+    },
+    {
+     "name": "eri:flight",
+     "type": "string",
+     "description": "NOAA's flight folder under the event, e.g. 20240927a_RGB. Join key to the flight subcatalogs."
+    },
+    {
+     "name": "eri:date_source",
+     "type": "string",
+     "description": "Where datetime comes from: noaa-index (NOAA's stac-geoparquet index) or flight-name (the YYYYMMDD that starts the flight folder)."
+    },
+    {
+     "name": "eri:georeferencing",
+     "type": "string",
+     "description": "full (the file declares a CRS and geotransform), transform-only (a UTM geotransform but no CRS in the file) or none (an oblique photo with no geotransform; footprint from NOAA's index)."
+    },
+    {
+     "name": "eri:cog",
+     "type": "bool",
+     "description": "True when GDAL's COG validator (rio-cogeo) accepts the file."
+    },
+    {
+     "name": "eri:compression",
+     "type": "string",
+     "description": "TIFF compression read from the header: jpeg, lzw, deflate, none and so on."
+    },
+    {
+     "name": "eri:overviews",
+     "type": "int64",
+     "description": "Number of internal overview levels in the file."
+    },
+    {
+     "name": "eri:bands",
+     "type": "int64",
+     "description": "Band count: 3 (RGB) or 4 (RGB plus an alpha band, by the file's color interpretation)."
+    },
+    {
+     "name": "eri:etag",
+     "type": "string",
+     "description": "The object's ETag in NOAA's bucket listing when this item was built. It changes when NOAA replaces the file. Most are multipart ETags, not MD5 checksums."
+    },
+    {
+     "name": "eri:mask",
+     "type": "string",
+     "description": "How GDAL masks the tile: alpha (by the alpha band), nodata (by eri:nodata, which then takes precedence over the alpha band), internal (by a mask band stored in the file) or none (every pixel valid)."
+    },
+    {
+     "name": "bbox",
+     "type": "struct",
+     "description": "Footprint bounding box (xmin, ymin, xmax, ymax)."
+    },
+    {
+     "name": "geometry",
+     "type": "binary",
+     "description": "Tile footprint, WGS 84 longitude and latitude. From the tile's own header where it declares a CRS, else from NOAA's index."
+    }
+   ],
+   "file:size": 31732,
+   "file:checksum": "1220c0d43dc2566ba08877a92bc0680f3821465f93c86680720dfe11d76ce3c246aa"
+  },
+  "overview": {
+   "href": "./overview.tif",
+   "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+   "title": "Overview mosaic (RGBA COG, WGS 84)",
+   "description": "Every map-projected tile of the event, read from the tiles' internal overviews and mosaicked at 0.000269 degree (2048 x 1862 pixels), latest flight on top. A browsing aid, not for measurement: use the tiles.",
+   "roles": [
+    "visual",
+    "overview"
+   ],
+   "start_datetime": "2015-04-11T00:00:00Z",
+   "end_datetime": "2015-04-11T23:59:59Z",
+   "proj:code": "EPSG:4326",
+   "proj:shape": [
+    1862,
+    2048
+   ],
+   "proj:transform": [
+    0.0002686524792480452,
+    0.0,
+    -89.32509979,
+    0.0,
+    -0.0002686524792480452,
+    42.2751001719
+   ],
+   "eri:tiles_signature": "91304e6303ebed60621d8cadc5d7b335c0980101b0606a196dd1f719c6a0595e",
+   "file:size": 3476288,
+   "file:checksum": "1220b1ed1c57ba95dd82b15bf42971a0abd14c52419ebe630290451a598de785c065"
+  },
+  "thumbnail": {
+   "href": "./thumbnail.png",
+   "type": "image/png",
+   "title": "Thumbnail",
+   "description": "The overview over a basemap, framed 3:2, with an orange halo around the imagery so that thin flight lines show.",
+   "roles": [
+    "thumbnail"
+   ],
+   "file:size": 103696,
+   "file:checksum": "122035e43b633e7917c0d1668f9a3df0b6802ace5bf295f153c2d735793fc59055dd"
+  }
+ },
+ "links": [
+  {
+   "rel": "root",
+   "href": "../../catalog.json",
+   "type": "application/json",
+   "title": "NOAA Emergency Response Imagery"
+  },
+  {
+   "rel": "parent",
+   "href": "../catalog.json",
+   "type": "application/json",
+   "title": "2015 events"
+  },
+  {
+   "rel": "describedby",
+   "href": "./README.md",
+   "type": "text/markdown",
+   "title": "Collection README"
+  },
+  {
+   "rel": "agents",
+   "href": "./AGENTS.md",
+   "type": "text/markdown",
+   "title": "Collection agent guide"
+  },
+  {
+   "rel": "license",
+   "href": "https://registry.opendata.aws/noaa-eri/",
+   "type": "text/html",
+   "title": "NOAA Open Data Dissemination terms (Registry of Open Data on AWS, License section)"
+  },
+  {
+   "rel": "license",
+   "href": "https://www.usa.gov/government-copyright",
+   "type": "text/html",
+   "title": "U.S. government works are not subject to copyright in the United States"
+  },
+  {
+   "rel": "via",
+   "href": "https://geodesy.noaa.gov/storm_archive/storms/apr2015_tornado/index.html",
+   "type": "text/html",
+   "title": "NOAA imagery viewer for 2015 Illinois Tornadoes"
+  },
+  {
+   "rel": "derived_from",
+   "href": "https://noaa-eri-pds.s3.amazonaws.com/index.html#2015_Illinois_Tornadoes/",
+   "type": "text/html",
+   "title": "NOAA bucket folder 2015_Illinois_Tornadoes/"
+  },
+  {
+   "rel": "child",
+   "href": "./20150411a-rgb-nadir-jpegtiles-gcs-nad83/catalog.json",
+   "type": "application/json",
+   "title": "Flight 20150411a_RGB_NADIR_JpegTiles_GCS_NAD83 (171 tiles)"
+  },
+  {
+   "rel": "alternate",
+   "href": "https://browser.portolan-sdi.org/#/external/data.source.coop/portolan-mirrors/noaa-eri/2015/illinois-tornadoes-2015/collection.json",
+   "type": "text/html",
+   "title": "Open in the data browser"
+  },
+  {
+   "rel": "vcs",
+   "href": "https://github.com/portolan-mirrors/noaa-eri",
+   "type": "text/html",
+   "title": "Source repository"
+  },
+  {
+   "rel": "issues",
+   "href": "https://github.com/portolan-mirrors/noaa-eri/issues",
+   "type": "text/html",
+   "title": "Report a problem"
+  },
+  {
+   "rel": "about",
+   "href": "https://source.coop/portolan-mirrors/noaa-eri",
+   "type": "text/html",
+   "title": "Hosting repository on Source Cooperative"
+  }
+ ],
+ "updated": "2026-12-25T01:03:54Z",
+ "eri:prefix": "2015_Illinois_Tornadoes",
+ "eri:grid": "1/16 degree",
+ "eri:bytes": 9214342113,
+ "eri:cog_tiles": 171,
+ "eri:items_signature": "76b2434cb2e39a61e7660ab52fd115c2097d463036823845a906908fbbfaed27"
+}

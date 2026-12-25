@@ -1,0 +1,455 @@
+{
+ "type": "Collection",
+ "stac_version": "1.1.0",
+ "stac_extensions": [
+  "https://schemas.portolan-sdi.org/portolan/v0.3.0/schema.json",
+  "https://stac-extensions.github.io/item-assets/v1.0.0/schema.json",
+  "https://stac-extensions.github.io/projection/v2.0.0/schema.json",
+  "https://stac-extensions.github.io/file/v2.1.0/schema.json",
+  "https://stac-extensions.github.io/table/v1.2.0/schema.json"
+ ],
+ "id": "texas-flood-2025",
+ "title": "2025 Texas Flood: NOAA emergency response imagery",
+ "description": "Aerial imagery NOAA flew after the 2025 Texas Flood: 5,768 tiles from 14 flights dated 2025-07-10 to 2025-07-22 (1.76 TB). Each item links one GeoTIFF in place in NOAA's public bucket s3://noaa-eri-pds/2025_Texas_Flood/. Read the agent guide before querying.",
+ "keywords": [
+  "aerial imagery",
+  "orthoimagery",
+  "emergency response",
+  "NOAA",
+  "flood"
+ ],
+ "license": "other",
+ "providers": [
+  {
+   "name": "NOAA National Geodetic Survey, Remote Sensing Division",
+   "roles": [
+    "producer",
+    "processor"
+   ],
+   "url": "https://www.ngs.noaa.gov/RSD/erp.shtml",
+   "description": "Acquires the emergency response imagery, orthorectifies and tiles it, and publishes it."
+  },
+  {
+   "name": "NOAA Open Data Dissemination (NODD) on AWS",
+   "roles": [
+    "licensor"
+   ],
+   "url": "https://registry.opendata.aws/noaa-eri/",
+   "description": "Serves the imagery from the public bucket s3://noaa-eri-pds (us-east-1) and sets its terms of use (the License section of the registry page). This catalog's one host is Portolan Mirrors, which serves the metadata; the tiles stay in NOAA's bucket."
+  },
+  {
+   "name": "Portolan Mirrors",
+   "roles": [
+    "host"
+   ],
+   "url": "https://source.coop/portolan-mirrors/noaa-eri",
+   "email": "nissim@radiant.earth",
+   "description": "Maintains this catalog's STAC metadata, item indexes, overviews and documentation. The imagery stays in NOAA's bucket."
+  }
+ ],
+ "extent": {
+  "spatial": {
+   "bbox": [
+    [
+     -100.5751,
+     29.3749,
+     -96.9124,
+     31.6001
+    ]
+   ]
+  },
+  "temporal": {
+   "interval": [
+    [
+     "2025-07-10T12:00:00Z",
+     "2025-07-22T12:00:00Z"
+    ]
+   ]
+  }
+ },
+ "summaries": {
+  "eri:flight": [
+   "20250710a_RGB",
+   "20250711a_RGB",
+   "20250711b_RGB",
+   "20250712a_RGB",
+   "20250712b_RGB",
+   "20250714a_RGB",
+   "20250716a_RGB",
+   "20250717a_RGB",
+   "20250719a_RGB",
+   "20250719b_RGB",
+   "20250720a_RGB",
+   "20250721a_RGB",
+   "20250721b_RGB",
+   "20250722a_RGB"
+  ],
+  "eri:georeferencing": [
+   "full"
+  ],
+  "eri:cog": [
+   true
+  ],
+  "eri:compression": [
+   "lzw"
+  ],
+  "proj:code": [
+   "EPSG:4326"
+  ],
+  "gsd": {
+   "minimum": 0.139,
+   "maximum": 0.14
+  }
+ },
+ "item_assets": {
+  "image": {
+   "title": "Imagery tile (GeoTIFF)",
+   "description": "One NOAA tile, linked in place in s3://noaa-eri-pds. The media type says whether it is cloud-optimized.",
+   "roles": [
+    "data",
+    "visual"
+   ],
+   "type": "image/tiff; application=geotiff; profile=cloud-optimized"
+  }
+ },
+ "assets": {
+  "items": {
+   "href": "./items.parquet",
+   "type": "application/vnd.apache.parquet",
+   "title": "Item index (stac-geoparquet)",
+   "description": "Every item of this collection, one row per tile, in stac-geoparquet. Query this file rather than crawling the item JSON.",
+   "roles": [
+    "collection-mirror"
+   ],
+   "table:row_count": 5768,
+   "table:primary_geometry": "geometry",
+   "table:columns": [
+    {
+     "name": "type",
+     "type": "dictionary",
+     "description": "Always Feature."
+    },
+    {
+     "name": "stac_version",
+     "type": "dictionary",
+     "description": "STAC version of the item, 1.1.0."
+    },
+    {
+     "name": "stac_extensions",
+     "type": "list",
+     "description": "Schema URIs of the STAC extensions the item uses (projection, file)."
+    },
+    {
+     "name": "id",
+     "type": "string",
+     "description": "Item id: the tile's file stem, lowercased; prefixed with the flight id where two flights of the event share a stem. Unique within the collection."
+    },
+    {
+     "name": "gsd",
+     "type": "double",
+     "description": "Approximate ground sample distance in metres, from the pixel size at the tile centre."
+    },
+    {
+     "name": "proj:shape",
+     "type": "list",
+     "description": "Raster size as [rows, columns]."
+    },
+    {
+     "name": "links",
+     "type": "list",
+     "description": "Empty in the index; the item JSON carries the structural links."
+    },
+    {
+     "name": "assets",
+     "type": "struct",
+     "description": "The tile: assets.image with href (HTTPS URL in NOAA's bucket), type, title, description, roles, file:size and, once hashed, file:checksum (sha256 multihash)."
+    },
+    {
+     "name": "collection",
+     "type": "dictionary",
+     "description": "Collection id (the event)."
+    },
+    {
+     "name": "datetime",
+     "type": "timestamp[ms, tz=UTC]",
+     "description": "Acquisition day at 12:00 UTC. NOAA records the day, not the time; see eri:date_source."
+    },
+    {
+     "name": "proj:code",
+     "type": "string",
+     "description": "CRS the file declares, as EPSG:<code>; null when the file declares none."
+    },
+    {
+     "name": "proj:transform",
+     "type": "list",
+     "description": "Affine geotransform [a, b, c, d, e, f] in the file's CRS units."
+    },
+    {
+     "name": "eri:event",
+     "type": "string",
+     "description": "NOAA's event folder in the bucket, e.g. 2024_Hurricane_Helene."
+    },
+    {
+     "name": "eri:flight",
+     "type": "string",
+     "description": "NOAA's flight folder under the event, e.g. 20240927a_RGB. Join key to the flight subcatalogs."
+    },
+    {
+     "name": "eri:date_source",
+     "type": "string",
+     "description": "Where datetime comes from: noaa-index (NOAA's stac-geoparquet index) or flight-name (the YYYYMMDD that starts the flight folder)."
+    },
+    {
+     "name": "eri:georeferencing",
+     "type": "string",
+     "description": "full (the file declares a CRS and geotransform), transform-only (a UTM geotransform but no CRS in the file) or none (an oblique photo with no geotransform; footprint from NOAA's index)."
+    },
+    {
+     "name": "eri:cog",
+     "type": "bool",
+     "description": "True when GDAL's COG validator (rio-cogeo) accepts the file."
+    },
+    {
+     "name": "eri:compression",
+     "type": "string",
+     "description": "TIFF compression read from the header: jpeg, lzw, deflate, none and so on."
+    },
+    {
+     "name": "eri:overviews",
+     "type": "int64",
+     "description": "Number of internal overview levels in the file."
+    },
+    {
+     "name": "eri:bands",
+     "type": "int64",
+     "description": "Band count: 3 (RGB) or 4 (RGB plus an alpha band, by the file's color interpretation)."
+    },
+    {
+     "name": "eri:etag",
+     "type": "string",
+     "description": "The object's ETag in NOAA's bucket listing when this item was built. It changes when NOAA replaces the file. Most are multipart ETags, not MD5 checksums."
+    },
+    {
+     "name": "eri:mask",
+     "type": "string",
+     "description": "How GDAL masks the tile: alpha (by the alpha band), nodata (by eri:nodata, which then takes precedence over the alpha band), internal (by a mask band stored in the file) or none (every pixel valid)."
+    },
+    {
+     "name": "bbox",
+     "type": "struct",
+     "description": "Footprint bounding box (xmin, ymin, xmax, ymax)."
+    },
+    {
+     "name": "geometry",
+     "type": "binary",
+     "description": "Tile footprint, WGS 84 longitude and latitude. From the tile's own header where it declares a CRS, else from NOAA's index."
+    }
+   ],
+   "file:size": 544688,
+   "file:checksum": "1220fface9803c1daf07f0217c8ec9bce2c22cfac2e91832e5443d087177fc9c1534"
+  },
+  "overview": {
+   "href": "./overview.tif",
+   "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+   "title": "Overview mosaic (RGBA COG, WGS 84)",
+   "description": "Every map-projected tile of the event, read from the tiles' internal overviews and mosaicked at 0.001788 degree (2048 x 1245 pixels), latest flight on top. A browsing aid, not for measurement: use the tiles.",
+   "roles": [
+    "visual",
+    "overview"
+   ],
+   "start_datetime": "2025-07-10T00:00:00Z",
+   "end_datetime": "2025-07-22T23:59:59Z",
+   "proj:code": "EPSG:4326",
+   "proj:shape": [
+    1245,
+    2048
+   ],
+   "proj:transform": [
+    0.0017884277343750005,
+    0.0,
+    -100.5751,
+    0.0,
+    -0.0017884277343750005,
+    31.6001
+   ],
+   "eri:tiles_signature": "0fa55e5fa8f7b1d1be0427b5a871acd851b43528405aa4240891029d66d38dd1",
+   "file:size": 677911,
+   "file:checksum": "1220166b8817954615c225d9a40fdc4a27bb9a2c010b9b1e9be6bea300c6194c4f57"
+  },
+  "thumbnail": {
+   "href": "./thumbnail.png",
+   "type": "image/png",
+   "title": "Thumbnail",
+   "description": "The overview over a basemap, framed 3:2, with an orange halo around the imagery so that thin flight lines show.",
+   "roles": [
+    "thumbnail"
+   ],
+   "file:size": 64226,
+   "file:checksum": "1220f8cecaa8810cb3e19b162f37e84d56b61c4090e7ae732082a952da5a225a9364"
+  }
+ },
+ "links": [
+  {
+   "rel": "root",
+   "href": "../../catalog.json",
+   "type": "application/json",
+   "title": "NOAA Emergency Response Imagery"
+  },
+  {
+   "rel": "parent",
+   "href": "../catalog.json",
+   "type": "application/json",
+   "title": "2025 events"
+  },
+  {
+   "rel": "describedby",
+   "href": "./README.md",
+   "type": "text/markdown",
+   "title": "Collection README"
+  },
+  {
+   "rel": "agents",
+   "href": "./AGENTS.md",
+   "type": "text/markdown",
+   "title": "Collection agent guide"
+  },
+  {
+   "rel": "license",
+   "href": "https://registry.opendata.aws/noaa-eri/",
+   "type": "text/html",
+   "title": "NOAA Open Data Dissemination terms (Registry of Open Data on AWS, License section)"
+  },
+  {
+   "rel": "license",
+   "href": "https://www.usa.gov/government-copyright",
+   "type": "text/html",
+   "title": "U.S. government works are not subject to copyright in the United States"
+  },
+  {
+   "rel": "via",
+   "href": "https://storms.ngs.noaa.gov/storms/2025_eri/index.html",
+   "type": "text/html",
+   "title": "NOAA imagery viewer for 2025 Texas Flood"
+  },
+  {
+   "rel": "derived_from",
+   "href": "https://noaa-eri-pds.s3.amazonaws.com/index.html#2025_Texas_Flood/",
+   "type": "text/html",
+   "title": "NOAA bucket folder 2025_Texas_Flood/"
+  },
+  {
+   "rel": "child",
+   "href": "./20250710a-rgb/catalog.json",
+   "type": "application/json",
+   "title": "Flight 20250710a_RGB (286 tiles)"
+  },
+  {
+   "rel": "child",
+   "href": "./20250711a-rgb/catalog.json",
+   "type": "application/json",
+   "title": "Flight 20250711a_RGB (236 tiles)"
+  },
+  {
+   "rel": "child",
+   "href": "./20250711b-rgb/catalog.json",
+   "type": "application/json",
+   "title": "Flight 20250711b_RGB (176 tiles)"
+  },
+  {
+   "rel": "child",
+   "href": "./20250712a-rgb/catalog.json",
+   "type": "application/json",
+   "title": "Flight 20250712a_RGB (163 tiles)"
+  },
+  {
+   "rel": "child",
+   "href": "./20250712b-rgb/catalog.json",
+   "type": "application/json",
+   "title": "Flight 20250712b_RGB (494 tiles)"
+  },
+  {
+   "rel": "child",
+   "href": "./20250714a-rgb/catalog.json",
+   "type": "application/json",
+   "title": "Flight 20250714a_RGB (221 tiles)"
+  },
+  {
+   "rel": "child",
+   "href": "./20250716a-rgb/catalog.json",
+   "type": "application/json",
+   "title": "Flight 20250716a_RGB (255 tiles)"
+  },
+  {
+   "rel": "child",
+   "href": "./20250717a-rgb/catalog.json",
+   "type": "application/json",
+   "title": "Flight 20250717a_RGB (1,319 tiles)"
+  },
+  {
+   "rel": "child",
+   "href": "./20250719a-rgb/catalog.json",
+   "type": "application/json",
+   "title": "Flight 20250719a_RGB (761 tiles)"
+  },
+  {
+   "rel": "child",
+   "href": "./20250719b-rgb/catalog.json",
+   "type": "application/json",
+   "title": "Flight 20250719b_RGB (342 tiles)"
+  },
+  {
+   "rel": "child",
+   "href": "./20250720a-rgb/catalog.json",
+   "type": "application/json",
+   "title": "Flight 20250720a_RGB (258 tiles)"
+  },
+  {
+   "rel": "child",
+   "href": "./20250721a-rgb/catalog.json",
+   "type": "application/json",
+   "title": "Flight 20250721a_RGB (658 tiles)"
+  },
+  {
+   "rel": "child",
+   "href": "./20250721b-rgb/catalog.json",
+   "type": "application/json",
+   "title": "Flight 20250721b_RGB (264 tiles)"
+  },
+  {
+   "rel": "child",
+   "href": "./20250722a-rgb/catalog.json",
+   "type": "application/json",
+   "title": "Flight 20250722a_RGB (335 tiles)"
+  },
+  {
+   "rel": "alternate",
+   "href": "https://browser.portolan-sdi.org/#/external/data.source.coop/portolan-mirrors/noaa-eri/2025/texas-flood-2025/collection.json",
+   "type": "text/html",
+   "title": "Open in the data browser"
+  },
+  {
+   "rel": "vcs",
+   "href": "https://github.com/portolan-mirrors/noaa-eri",
+   "type": "text/html",
+   "title": "Source repository"
+  },
+  {
+   "rel": "issues",
+   "href": "https://github.com/portolan-mirrors/noaa-eri/issues",
+   "type": "text/html",
+   "title": "Report a problem"
+  },
+  {
+   "rel": "about",
+   "href": "https://source.coop/portolan-mirrors/noaa-eri",
+   "type": "text/html",
+   "title": "Hosting repository on Source Cooperative"
+  }
+ ],
+ "updated": "2026-12-25T01:03:54Z",
+ "eri:prefix": "2025_Texas_Flood",
+ "eri:grid": "1/32 degree",
+ "eri:bytes": 1763938386415,
+ "eri:cog_tiles": 5768,
+ "eri:items_signature": "f3bd088a0c2f533676b589371f286e5394a2f4ba38f6440cd62221a672f7bce1"
+}

@@ -1,0 +1,396 @@
+{
+ "type": "Collection",
+ "stac_version": "1.1.0",
+ "stac_extensions": [
+  "https://schemas.portolan-sdi.org/portolan/v0.3.0/schema.json",
+  "https://stac-extensions.github.io/item-assets/v1.0.0/schema.json",
+  "https://stac-extensions.github.io/projection/v2.0.0/schema.json",
+  "https://stac-extensions.github.io/file/v2.1.0/schema.json",
+  "https://stac-extensions.github.io/table/v1.2.0/schema.json"
+ ],
+ "id": "hurricane-humberto-2007",
+ "title": "Hurricane Humberto (2007): NOAA emergency response imagery",
+ "description": "Aerial imagery NOAA flew after Hurricane Humberto (2007): 1,584 tiles from 6 flights dated 2007-09-15 to 2007-09-16 (5.7 GB). Each item links one GeoTIFF in place in NOAA's public bucket s3://noaa-eri-pds/2007_Hurricane_Humberto/. Read the agent guide before querying.",
+ "keywords": [
+  "aerial imagery",
+  "orthoimagery",
+  "emergency response",
+  "NOAA",
+  "hurricane"
+ ],
+ "license": "other",
+ "providers": [
+  {
+   "name": "NOAA National Geodetic Survey, Remote Sensing Division",
+   "roles": [
+    "producer",
+    "processor"
+   ],
+   "url": "https://www.ngs.noaa.gov/RSD/erp.shtml",
+   "description": "Acquires the emergency response imagery, orthorectifies and tiles it, and publishes it."
+  },
+  {
+   "name": "NOAA Open Data Dissemination (NODD) on AWS",
+   "roles": [
+    "licensor"
+   ],
+   "url": "https://registry.opendata.aws/noaa-eri/",
+   "description": "Serves the imagery from the public bucket s3://noaa-eri-pds (us-east-1) and sets its terms of use (the License section of the registry page). This catalog's one host is Portolan Mirrors, which serves the metadata; the tiles stay in NOAA's bucket."
+  },
+  {
+   "name": "Portolan Mirrors",
+   "roles": [
+    "host"
+   ],
+   "url": "https://source.coop/portolan-mirrors/noaa-eri",
+   "email": "nissim@radiant.earth",
+   "description": "Maintains this catalog's STAC metadata, item indexes, overviews and documentation. The imagery stays in NOAA's bucket."
+  }
+ ],
+ "extent": {
+  "spatial": {
+   "bbox": [
+    [
+     -95.27486500541023,
+     29.42566283277566,
+     -93.75196617379295,
+     30.17274326807868
+    ]
+   ]
+  },
+  "temporal": {
+   "interval": [
+    [
+     "2007-09-15T12:00:00Z",
+     "2007-09-16T12:00:00Z"
+    ]
+   ]
+  }
+ },
+ "summaries": {
+  "eri:flight": [
+   "HUMBERTO25850113_1_1",
+   "HUMBERTO25850113_1_2",
+   "HUMBERTO25850113_1_3",
+   "HUMBERTO25948782_2_1",
+   "HUMBERTO25948782_2_2",
+   "HUMBERTO25948782_2_3"
+  ],
+  "eri:georeferencing": [
+   "transform-only"
+  ],
+  "eri:cog": [
+   true
+  ],
+  "eri:compression": [
+   "jpeg"
+  ],
+  "gsd": {
+   "minimum": 0.5,
+   "maximum": 0.5
+  }
+ },
+ "item_assets": {
+  "image": {
+   "title": "Imagery tile (GeoTIFF)",
+   "description": "One NOAA tile, linked in place in s3://noaa-eri-pds. The media type says whether it is cloud-optimized.",
+   "roles": [
+    "data",
+    "visual"
+   ],
+   "type": "image/tiff; application=geotiff; profile=cloud-optimized"
+  }
+ },
+ "assets": {
+  "items": {
+   "href": "./items.parquet",
+   "type": "application/vnd.apache.parquet",
+   "title": "Item index (stac-geoparquet)",
+   "description": "Every item of this collection, one row per tile, in stac-geoparquet. Query this file rather than crawling the item JSON.",
+   "roles": [
+    "collection-mirror"
+   ],
+   "table:row_count": 1584,
+   "table:primary_geometry": "geometry",
+   "table:columns": [
+    {
+     "name": "type",
+     "type": "dictionary",
+     "description": "Always Feature."
+    },
+    {
+     "name": "stac_version",
+     "type": "dictionary",
+     "description": "STAC version of the item, 1.1.0."
+    },
+    {
+     "name": "stac_extensions",
+     "type": "list",
+     "description": "Schema URIs of the STAC extensions the item uses (projection, file)."
+    },
+    {
+     "name": "id",
+     "type": "string",
+     "description": "Item id: the tile's file stem, lowercased; prefixed with the flight id where two flights of the event share a stem. Unique within the collection."
+    },
+    {
+     "name": "proj:transform",
+     "type": "list",
+     "description": "Affine geotransform [a, b, c, d, e, f] in the file's CRS units."
+    },
+    {
+     "name": "gsd",
+     "type": "double",
+     "description": "Approximate ground sample distance in metres, from the pixel size at the tile centre."
+    },
+    {
+     "name": "links",
+     "type": "list",
+     "description": "Empty in the index; the item JSON carries the structural links."
+    },
+    {
+     "name": "assets",
+     "type": "struct",
+     "description": "The tile: assets.image with href (HTTPS URL in NOAA's bucket), type, title, description, roles, file:size and, once hashed, file:checksum (sha256 multihash)."
+    },
+    {
+     "name": "collection",
+     "type": "dictionary",
+     "description": "Collection id (the event)."
+    },
+    {
+     "name": "datetime",
+     "type": "timestamp[ms, tz=UTC]",
+     "description": "Acquisition day at 12:00 UTC. NOAA records the day, not the time; see eri:date_source."
+    },
+    {
+     "name": "eri:crs_inferred",
+     "type": "string",
+     "description": "For transform-only tiles: the NAD83 UTM zone (EPSG code) that puts the tile's centre on NOAA's footprint. Inferred by this mirror, not declared by NOAA."
+    },
+    {
+     "name": "eri:event",
+     "type": "string",
+     "description": "NOAA's event folder in the bucket, e.g. 2024_Hurricane_Helene."
+    },
+    {
+     "name": "eri:flight",
+     "type": "string",
+     "description": "NOAA's flight folder under the event, e.g. 20240927a_RGB. Join key to the flight subcatalogs."
+    },
+    {
+     "name": "eri:date_source",
+     "type": "string",
+     "description": "Where datetime comes from: noaa-index (NOAA's stac-geoparquet index) or flight-name (the YYYYMMDD that starts the flight folder)."
+    },
+    {
+     "name": "eri:georeferencing",
+     "type": "string",
+     "description": "full (the file declares a CRS and geotransform), transform-only (a UTM geotransform but no CRS in the file) or none (an oblique photo with no geotransform; footprint from NOAA's index)."
+    },
+    {
+     "name": "eri:cog",
+     "type": "bool",
+     "description": "True when GDAL's COG validator (rio-cogeo) accepts the file."
+    },
+    {
+     "name": "eri:compression",
+     "type": "string",
+     "description": "TIFF compression read from the header: jpeg, lzw, deflate, none and so on."
+    },
+    {
+     "name": "eri:overviews",
+     "type": "int64",
+     "description": "Number of internal overview levels in the file."
+    },
+    {
+     "name": "eri:bands",
+     "type": "int64",
+     "description": "Band count: 3 (RGB) or 4 (RGB plus an alpha band, by the file's color interpretation)."
+    },
+    {
+     "name": "eri:etag",
+     "type": "string",
+     "description": "The object's ETag in NOAA's bucket listing when this item was built. It changes when NOAA replaces the file. Most are multipart ETags, not MD5 checksums."
+    },
+    {
+     "name": "eri:mask",
+     "type": "string",
+     "description": "How GDAL masks the tile: alpha (by the alpha band), nodata (by eri:nodata, which then takes precedence over the alpha band), internal (by a mask band stored in the file) or none (every pixel valid)."
+    },
+    {
+     "name": "proj:shape",
+     "type": "list",
+     "description": "Raster size as [rows, columns]."
+    },
+    {
+     "name": "bbox",
+     "type": "struct",
+     "description": "Footprint bounding box (xmin, ymin, xmax, ymax)."
+    },
+    {
+     "name": "geometry",
+     "type": "binary",
+     "description": "Tile footprint, WGS 84 longitude and latitude. From the tile's own header where it declares a CRS, else from NOAA's index."
+    }
+   ],
+   "file:size": 269091,
+   "file:checksum": "1220768a3c17dc511a3489106edcebf934b76da321952e64699fd3a68841361bad43"
+  },
+  "overview": {
+   "href": "./overview.tif",
+   "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+   "title": "Overview mosaic (RGBA COG, WGS 84)",
+   "description": "Every map-projected tile of the event, read from the tiles' internal overviews and mosaicked at 0.000744 degree (2048 x 1005 pixels), latest flight on top. A browsing aid, not for measurement: use the tiles.",
+   "roles": [
+    "visual",
+    "overview"
+   ],
+   "start_datetime": "2007-09-15T00:00:00Z",
+   "end_datetime": "2007-09-16T23:59:59Z",
+   "proj:code": "EPSG:4326",
+   "proj:shape": [
+    1005,
+    2048
+   ],
+   "proj:transform": [
+    0.0007436029451256265,
+    0.0,
+    -95.27486500541023,
+    0.0,
+    -0.0007436029451256265,
+    30.17274326807868
+   ],
+   "eri:tiles_signature": "716d9d16ba67f34b1514633e2090a003be23caab6ccf720d51487e5f53735de0",
+   "file:size": 650960,
+   "file:checksum": "1220c7067a2f112258d9b9c4383a32e8bf7aac3664ea1a4a4ecd7acb505e6ab6cb78"
+  },
+  "thumbnail": {
+   "href": "./thumbnail.png",
+   "type": "image/png",
+   "title": "Thumbnail",
+   "description": "The overview over a basemap, framed 3:2, with an orange halo around the imagery so that thin flight lines show.",
+   "roles": [
+    "thumbnail"
+   ],
+   "file:size": 121279,
+   "file:checksum": "1220ce8fa8a703743918fcb73777c4eeac73542a39a73da1241c0f4191c36d070fd8"
+  }
+ },
+ "links": [
+  {
+   "rel": "root",
+   "href": "../../catalog.json",
+   "type": "application/json",
+   "title": "NOAA Emergency Response Imagery"
+  },
+  {
+   "rel": "parent",
+   "href": "../catalog.json",
+   "type": "application/json",
+   "title": "2007 events"
+  },
+  {
+   "rel": "describedby",
+   "href": "./README.md",
+   "type": "text/markdown",
+   "title": "Collection README"
+  },
+  {
+   "rel": "agents",
+   "href": "./AGENTS.md",
+   "type": "text/markdown",
+   "title": "Collection agent guide"
+  },
+  {
+   "rel": "license",
+   "href": "https://registry.opendata.aws/noaa-eri/",
+   "type": "text/html",
+   "title": "NOAA Open Data Dissemination terms (Registry of Open Data on AWS, License section)"
+  },
+  {
+   "rel": "license",
+   "href": "https://www.usa.gov/government-copyright",
+   "type": "text/html",
+   "title": "U.S. government works are not subject to copyright in the United States"
+  },
+  {
+   "rel": "via",
+   "href": "https://geodesy.noaa.gov/storm_archive/storms/humberto/index.html",
+   "type": "text/html",
+   "title": "NOAA imagery viewer for Hurricane Humberto (2007)"
+  },
+  {
+   "rel": "derived_from",
+   "href": "https://noaa-eri-pds.s3.amazonaws.com/index.html#2007_Hurricane_Humberto/",
+   "type": "text/html",
+   "title": "NOAA bucket folder 2007_Hurricane_Humberto/"
+  },
+  {
+   "rel": "child",
+   "href": "./humberto25850113-1-1/catalog.json",
+   "type": "application/json",
+   "title": "Flight HUMBERTO25850113_1_1 (261 tiles)"
+  },
+  {
+   "rel": "child",
+   "href": "./humberto25850113-1-2/catalog.json",
+   "type": "application/json",
+   "title": "Flight HUMBERTO25850113_1_2 (299 tiles)"
+  },
+  {
+   "rel": "child",
+   "href": "./humberto25850113-1-3/catalog.json",
+   "type": "application/json",
+   "title": "Flight HUMBERTO25850113_1_3 (198 tiles)"
+  },
+  {
+   "rel": "child",
+   "href": "./humberto25948782-2-1/catalog.json",
+   "type": "application/json",
+   "title": "Flight HUMBERTO25948782_2_1 (291 tiles)"
+  },
+  {
+   "rel": "child",
+   "href": "./humberto25948782-2-2/catalog.json",
+   "type": "application/json",
+   "title": "Flight HUMBERTO25948782_2_2 (291 tiles)"
+  },
+  {
+   "rel": "child",
+   "href": "./humberto25948782-2-3/catalog.json",
+   "type": "application/json",
+   "title": "Flight HUMBERTO25948782_2_3 (244 tiles)"
+  },
+  {
+   "rel": "alternate",
+   "href": "https://browser.portolan-sdi.org/#/external/data.source.coop/portolan-mirrors/noaa-eri/2007/hurricane-humberto-2007/collection.json",
+   "type": "text/html",
+   "title": "Open in the data browser"
+  },
+  {
+   "rel": "vcs",
+   "href": "https://github.com/portolan-mirrors/noaa-eri",
+   "type": "text/html",
+   "title": "Source repository"
+  },
+  {
+   "rel": "issues",
+   "href": "https://github.com/portolan-mirrors/noaa-eri/issues",
+   "type": "text/html",
+   "title": "Report a problem"
+  },
+  {
+   "rel": "about",
+   "href": "https://source.coop/portolan-mirrors/noaa-eri",
+   "type": "text/html",
+   "title": "Hosting repository on Source Cooperative"
+  }
+ ],
+ "updated": "2026-12-25T01:03:54Z",
+ "eri:prefix": "2007_Hurricane_Humberto",
+ "eri:grid": "1/32 degree",
+ "eri:bytes": 5724572338,
+ "eri:cog_tiles": 1584,
+ "eri:items_signature": "f53d183b268c198589c2e2f27133e109337eae99212bdc672066129d13220334"
+}

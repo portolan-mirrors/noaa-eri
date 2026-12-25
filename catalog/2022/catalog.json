@@ -1,0 +1,91 @@
+{
+ "type": "Catalog",
+ "stac_version": "1.1.0",
+ "stac_extensions": [
+  "https://schemas.portolan-sdi.org/portolan/v0.3.0/schema.json"
+ ],
+ "id": "2022",
+ "title": "2022 events",
+ "description": "NOAA emergency response imagery filed under 2022: 2022 pre-event baseline imagery; Hurricane Ian (2022); Hurricane Nicole (2022).",
+ "links": [
+  {
+   "rel": "root",
+   "href": "../catalog.json",
+   "type": "application/json",
+   "title": "NOAA Emergency Response Imagery"
+  },
+  {
+   "rel": "parent",
+   "href": "../catalog.json",
+   "type": "application/json",
+   "title": "NOAA Emergency Response Imagery"
+  },
+  {
+   "rel": "describedby",
+   "href": "./README.md",
+   "type": "text/markdown",
+   "title": "README"
+  },
+  {
+   "rel": "agents",
+   "href": "./AGENTS.md",
+   "type": "text/markdown",
+   "title": "Agent guide"
+  },
+  {
+   "rel": "license",
+   "href": "https://registry.opendata.aws/noaa-eri/",
+   "type": "text/html",
+   "title": "NOAA Open Data Dissemination terms (Registry of Open Data on AWS, License section)"
+  },
+  {
+   "rel": "license",
+   "href": "https://www.usa.gov/government-copyright",
+   "type": "text/html",
+   "title": "U.S. government works are not subject to copyright in the United States"
+  },
+  {
+   "rel": "child",
+   "href": "./pre-event-2022/collection.json",
+   "type": "application/json",
+   "title": "2022 pre-event baseline imagery: NOAA emergency response imagery"
+  },
+  {
+   "rel": "child",
+   "href": "./hurricane-ian-2022/collection.json",
+   "type": "application/json",
+   "title": "Hurricane Ian (2022): NOAA emergency response imagery"
+  },
+  {
+   "rel": "child",
+   "href": "./hurricane-nicole-2022/collection.json",
+   "type": "application/json",
+   "title": "Hurricane Nicole (2022): NOAA emergency response imagery"
+  },
+  {
+   "rel": "alternate",
+   "href": "https://browser.portolan-sdi.org/#/external/data.source.coop/portolan-mirrors/noaa-eri/2022/catalog.json",
+   "type": "text/html",
+   "title": "Open in the data browser"
+  },
+  {
+   "rel": "vcs",
+   "href": "https://github.com/portolan-mirrors/noaa-eri",
+   "type": "text/html",
+   "title": "Source repository"
+  },
+  {
+   "rel": "issues",
+   "href": "https://github.com/portolan-mirrors/noaa-eri/issues",
+   "type": "text/html",
+   "title": "Report a problem"
+  },
+  {
+   "rel": "about",
+   "href": "https://source.coop/portolan-mirrors/noaa-eri",
+   "type": "text/html",
+   "title": "Hosting repository on Source Cooperative"
+  }
+ ],
+ "updated": "2026-12-25T01:03:54Z"
+}

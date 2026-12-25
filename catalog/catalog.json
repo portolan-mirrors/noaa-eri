@@ -1,39 +1,225 @@
 {
-  "type": "Catalog",
-  "stac_version": "1.1.0",
-  "stac_extensions": [
-    "https://schemas.portolan-sdi.org/portolan/v0.2.0/schema.json"
-  ],
-  "id": "example-catalog",
-  "title": "Example Catalog",
-  "description": "TODO(setup): one or two sentences saying what this catalog holds, who produced the data, and who it is for. A person and an agent both read this first.",
-  "links": [
+ "type": "Catalog",
+ "stac_version": "1.1.0",
+ "stac_extensions": [
+  "https://schemas.portolan-sdi.org/portolan/v0.3.0/schema.json",
+  "https://stac-extensions.github.io/contacts/v1.0.0/schema.json"
+ ],
+ "id": "noaa-eri",
+ "title": "NOAA Emergency Response Imagery",
+ "description": "Aerial imagery that NOAA's National Geodetic Survey flies after hurricanes, floods, tornadoes and other disasters in the United States, from Hurricane Katrina in 2005 on, plus yearly pre-event baselines. One STAC collection per event, grouped by year, with one item per orthorectified tile and a stac-geoparquet index per event. The tiles stay in NOAA's public bucket s3://noaa-eri-pds and are linked in place. U.S. public domain. Synced daily. Read the agent guide before querying.",
+ "links": [
+  {
+   "rel": "root",
+   "href": "./catalog.json",
+   "type": "application/json",
+   "title": "NOAA Emergency Response Imagery"
+  },
+  {
+   "rel": "self",
+   "href": "https://data.source.coop/portolan-mirrors/noaa-eri/catalog.json",
+   "type": "application/json"
+  },
+  {
+   "rel": "describedby",
+   "href": "./README.md",
+   "type": "text/markdown",
+   "title": "Catalog README"
+  },
+  {
+   "rel": "agents",
+   "href": "./AGENTS.md",
+   "type": "text/markdown",
+   "title": "Catalog agent guide"
+  },
+  {
+   "rel": "license",
+   "href": "https://registry.opendata.aws/noaa-eri/",
+   "type": "text/html",
+   "title": "NOAA Open Data Dissemination terms (Registry of Open Data on AWS, License section)"
+  },
+  {
+   "rel": "license",
+   "href": "https://www.usa.gov/government-copyright",
+   "type": "text/html",
+   "title": "U.S. government works are not subject to copyright in the United States"
+  },
+  {
+   "rel": "via",
+   "href": "https://storms.ngs.noaa.gov/",
+   "type": "text/html",
+   "title": "NOAA Emergency Response Imagery viewer index"
+  },
+  {
+   "rel": "via",
+   "href": "https://registry.opendata.aws/noaa-eri/",
+   "type": "text/html",
+   "title": "NOAA Emergency Response Imagery on the Registry of Open Data on AWS"
+  },
+  {
+   "rel": "icon",
+   "href": "./_assets/logo.png",
+   "type": "image/png",
+   "title": "Portolan Mirrors logo"
+  },
+  {
+   "rel": "child",
+   "href": "./2005/catalog.json",
+   "type": "application/json",
+   "title": "2005 (1 event)"
+  },
+  {
+   "rel": "child",
+   "href": "./2006/catalog.json",
+   "type": "application/json",
+   "title": "2006 (1 event)"
+  },
+  {
+   "rel": "child",
+   "href": "./2007/catalog.json",
+   "type": "application/json",
+   "title": "2007 (1 event)"
+  },
+  {
+   "rel": "child",
+   "href": "./2008/catalog.json",
+   "type": "application/json",
+   "title": "2008 (2 events)"
+  },
+  {
+   "rel": "child",
+   "href": "./2009/catalog.json",
+   "type": "application/json",
+   "title": "2009 (1 event)"
+  },
+  {
+   "rel": "child",
+   "href": "./2011/catalog.json",
+   "type": "application/json",
+   "title": "2011 (2 events)"
+  },
+  {
+   "rel": "child",
+   "href": "./2012/catalog.json",
+   "type": "application/json",
+   "title": "2012 (2 events)"
+  },
+  {
+   "rel": "child",
+   "href": "./2014/catalog.json",
+   "type": "application/json",
+   "title": "2014 (1 event)"
+  },
+  {
+   "rel": "child",
+   "href": "./2015/catalog.json",
+   "type": "application/json",
+   "title": "2015 (2 events)"
+  },
+  {
+   "rel": "child",
+   "href": "./2016/catalog.json",
+   "type": "application/json",
+   "title": "2016 (2 events)"
+  },
+  {
+   "rel": "child",
+   "href": "./2017/catalog.json",
+   "type": "application/json",
+   "title": "2017 (4 events)"
+  },
+  {
+   "rel": "child",
+   "href": "./2018/catalog.json",
+   "type": "application/json",
+   "title": "2018 (3 events)"
+  },
+  {
+   "rel": "child",
+   "href": "./2019/catalog.json",
+   "type": "application/json",
+   "title": "2019 (2 events)"
+  },
+  {
+   "rel": "child",
+   "href": "./2020/catalog.json",
+   "type": "application/json",
+   "title": "2020 (5 events)"
+  },
+  {
+   "rel": "child",
+   "href": "./2021/catalog.json",
+   "type": "application/json",
+   "title": "2021 (2 events)"
+  },
+  {
+   "rel": "child",
+   "href": "./2022/catalog.json",
+   "type": "application/json",
+   "title": "2022 (3 events)"
+  },
+  {
+   "rel": "child",
+   "href": "./2023/catalog.json",
+   "type": "application/json",
+   "title": "2023 (4 events)"
+  },
+  {
+   "rel": "child",
+   "href": "./2024/catalog.json",
+   "type": "application/json",
+   "title": "2024 (5 events)"
+  },
+  {
+   "rel": "child",
+   "href": "./2025/catalog.json",
+   "type": "application/json",
+   "title": "2025 (6 events)"
+  },
+  {
+   "rel": "child",
+   "href": "./2026/catalog.json",
+   "type": "application/json",
+   "title": "2026 (3 events)"
+  },
+  {
+   "rel": "alternate",
+   "href": "https://browser.portolan-sdi.org/#/external/data.source.coop/portolan-mirrors/noaa-eri/catalog.json",
+   "type": "text/html",
+   "title": "Open in the data browser"
+  },
+  {
+   "rel": "vcs",
+   "href": "https://github.com/portolan-mirrors/noaa-eri",
+   "type": "text/html",
+   "title": "Source repository"
+  },
+  {
+   "rel": "issues",
+   "href": "https://github.com/portolan-mirrors/noaa-eri/issues",
+   "type": "text/html",
+   "title": "Report a problem"
+  },
+  {
+   "rel": "about",
+   "href": "https://source.coop/portolan-mirrors/noaa-eri",
+   "type": "text/html",
+   "title": "Hosting repository on Source Cooperative"
+  }
+ ],
+ "contacts": [
+  {
+   "name": "Portolan Mirrors",
+   "organization": "Portolan Mirrors",
+   "emails": [
     {
-      "rel": "root",
-      "href": "./catalog.json",
-      "type": "application/json"
-    },
-    {
-      "rel": "describedby",
-      "href": "./README.md",
-      "type": "text/markdown",
-      "title": "Catalog README"
-    },
-    {
-      "rel": "agents",
-      "href": "./AGENTS.md",
-      "type": "text/markdown",
-      "title": "Catalog agent guide"
-    },
-    {
-      "rel": "vcs",
-      "href": "https://github.com/TODO(setup)",
-      "title": "Source repository"
-    },
-    {
-      "rel": "issues",
-      "href": "https://github.com/TODO(setup)/issues",
-      "title": "Issue tracker"
+     "value": "nissim@radiant.earth"
     }
-  ]
+   ],
+   "roles": [
+    "host"
+   ]
+  }
+ ],
+ "updated": "2026-12-25T01:03:54Z"
 }
