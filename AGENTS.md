@@ -115,14 +115,15 @@ the tree from the published indexes, and then `git status --untracked-files=all 
 
 `sync.yml` runs daily: see [README.md](README.md#how-this-mirror-stays-current) and
 `tools/sync.py`. The state is in the bucket under `sync/` (`listing.parquet`, `probe.parquet`,
-`checksums.parquet`, `events.json`, `pending.json`) and is uploaded by `tools/publish_state.py` in the state job,
+`checksums.parquet`, `events.json`, each run's under `sync/runs/<n>-<run>/`, named by the manifest
+`sync/state.json`) and is uploaded by `tools/publish_state.py` in the state job,
 only after the publish and the commit succeeded. A failure anywhere before that leaves the old
 state, so the next scheduled run redoes the work; to retry at once, start the workflow by hand. If
 the state job itself failed partway, start the workflow by hand with `force` set. To remove an event
 NOAA has taken down, set `"exclude": true` for it in `tools/events.json` and delete its directory in
 a pull request. Never edit the
-state files by hand. Deleting `listing.parquet`, `probe.parquet` or `checksums.parquet` makes the
-next run redo that work; never delete `pending.json`, which orders the runs' state uploads.
+state files by hand. To make the next run redo some work, start it by hand with `force`. Never delete
+`sync/state.json`: it orders the runs' state uploads, and without it every upload is refused.
 
 ### Publishing by hand
 
@@ -135,7 +136,7 @@ the catalog, commit, and only then upload the state, as the workflow does:
   .venv/bin/python tools/sync.py --compact-state-only   # work/sync/ from this build's work/
   creds="$(~/.cargo/bin/source-coop creds --format env)"   # an assignment, so a failure stops here
   eval "$creds"
-  env -u AWS_PROFILE .venv/bin/python tools/publish_state.py --via-proxy --confirm --mark-pending
+  env -u AWS_PROFILE .venv/bin/python tools/publish_state.py --via-proxy --confirm --mark-pending  # --init the first time
   env -u AWS_PROFILE .venv/bin/python tools/publish.py --via-proxy --confirm
   git add catalog
   git diff --cached --quiet || git commit -m "chore(catalog): publish by hand"

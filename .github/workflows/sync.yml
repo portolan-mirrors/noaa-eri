@@ -133,7 +133,8 @@ jobs:
             work/sync/probe.parquet
             work/sync/checksums.parquet
             work/sync/events.json
-            work/sync/pending.json
+            work/sync/state.json
+            work/sync/run-base.json
             work/sync/run-seq
             work/sync/run-id
             work/listing/objects.parquet

@@ -53,13 +53,16 @@ DIFF = SYNC / "diff.json"
 PROBE_STATE = PROBE_DIR / "shard-0-state.parquet"
 CHECKSUM_STATE = CHECKSUM_DIR / "shard-0-state.parquet"
 PREVIOUS_EVENTS = SYNC / "previous-events.json"
-PENDING = SYNC / "pending.json"
-# This run's sequence number, one more than the fetched pending.json's
-# (tools/publish_state.py refuses to upload over a newer run's state).
+# sync/state.json, the manifest: which run wrote the state, whether a
+# publish is pending, and where each state file is. The files themselves are
+# immutable, under sync/runs/<seq>-<run>/ (tools/publish_state.py).
+MANIFEST = SYNC / "state.json"
+# The manifest this run started from, and this run's number and id.
+BASE_FILE = SYNC / "run-base.json"
 SEQ_FILE = SYNC / "run-seq"
 RUN_FILE = SYNC / "run-id"
 STATE_FILES = {"listing.parquet": PREVIOUS, "probe.parquet": PROBE_STATE, "checksums.parquet": CHECKSUM_STATE,
-               "events.json": PREVIOUS_EVENTS, "pending.json": PENDING}
+               "events.json": PREVIOUS_EVENTS}
 # What publish_state.py uploads, as written by compact_state().
 OUT = {"listing.parquet": LISTING, "probe.parquet": SYNC / "probe.parquet",
        "checksums.parquet": SYNC / "checksums.parquet", "events.json": SYNC / "events.json"}
@@ -169,11 +172,32 @@ def known_events() -> set[str]:
 
 
 def pending() -> dict:
-    """sync/pending.json when it says a rebuild is pending, else {}."""
-    if not PENDING.exists():
+    """The fetched manifest when it says a rebuild is pending, else {}."""
+    if not MANIFEST.exists():
         return {}
-    doc = json.loads(PENDING.read_text())
+    doc = json.loads(MANIFEST.read_text())
     return doc if doc.get("pending") else {}
+
+
+def fetch_state() -> bool:
+    """The manifest and the state files it names, into work/. Records the
+    manifest as this run's base, and this run's number (one more) and id.
+    False when there is no state yet."""
+    SYNC.mkdir(parents=True, exist_ok=True)
+    had = fetch(f"{STATE_BASE}/state.json", MANIFEST)
+    manifest = json.loads(MANIFEST.read_text()) if had else {}
+    files = manifest.get("files", {})
+    for name, path in STATE_FILES.items():
+        if files.get(name):
+            had &= fetch(f"{STATE_BASE}/{files[name]}", path)
+        else:
+            path.unlink(missing_ok=True)
+            had = False
+    base = {k: manifest.get(k) for k in ("seq", "run", "generation")}
+    BASE_FILE.write_text(json.dumps(base) + "\n")
+    SEQ_FILE.write_text(f"{(base['seq'] or 0) + 1}\n")
+    RUN_FILE.write_text(f"{os.environ.get('GITHUB_RUN_ID') or 'local-' + uuid.uuid4().hex[:12]}\n")
+    return had
 
 
 def vanished_events(listing: dict) -> list[str]:
@@ -210,23 +234,17 @@ def main() -> int:
                     help="only write work/sync/ from the current work/ (for publishing a build by hand)")
     args = ap.parse_args()
     if args.compact_state_only:
-        # A new by-hand publish: publish_state.py --mark-pending takes a
-        # fresh number and id from the live state.
-        SEQ_FILE.unlink(missing_ok=True)
-        RUN_FILE.unlink(missing_ok=True)
+        # A new by-hand publish: publish_state.py --mark-pending takes its
+        # base, a fresh number and an id from the live manifest.
+        for path in (BASE_FILE, SEQ_FILE, RUN_FILE):
+            path.unlink(missing_ok=True)
         compact_state(duckdb.connect())
         write_events(OUT["events.json"])
         print(f"state written to {SYNC}; upload it with tools/publish_state.py after the catalog")
         return 0
 
     run("list_bucket.py")
-    had_state = True
-    for name, path in STATE_FILES.items():
-        had_state &= fetch(f"{STATE_BASE}/{name}", path)
-    SYNC.mkdir(parents=True, exist_ok=True)
-    started_from = json.loads(PENDING.read_text()).get("seq", 0) if PENDING.exists() else 0
-    SEQ_FILE.write_text(f"{started_from + 1}\n")
-    RUN_FILE.write_text(f"{os.environ.get('GITHUB_RUN_ID') or 'local-' + uuid.uuid4().hex[:12]}\n")
+    had_state = fetch_state()
     new = tiles(LISTING)
     report = diff(tiles(PREVIOUS), new) if PREVIOUS.exists() else {
         "added": len(new), "removed": 0, "changed": 0, "note": "no listing state in the bucket yet"}

@@ -85,6 +85,12 @@ def scenario(tmp: Path, *, state_listing, state_probes, state_sums, force=False,
         probes(remote / "probe.parquet", state_probes)
     if state_sums is not None:
         sums(remote / "checksums.parquet", state_sums)
+    # The manifest names each file; a test may have written pending flags.
+    man = remote / "state.json"
+    doc = json.loads(man.read_text()) if man.exists() else {"seq": 4, "run": "r4", "generation": "g"}
+    doc["files"] = {n: f"runs/4-r4/{n}" for n in ("listing.parquet", "probe.parquet", "checksums.parquet")
+                    if (remote / n).exists()}
+    man.write_text(json.dumps(doc))
     if vanished:
         coll = sync.CATALOG / "2019" / "gone-2019"
         coll.mkdir(parents=True)
@@ -126,9 +132,12 @@ def main() -> int:
     hashed = [("E_2020/f/a.tif", "1", "aa"), ("E_2020/f/b.tif", "2", "bb")]
     probed = [("E_2020/f/a.tif", "1"), ("E_2020/f/b.tif", "2")]
     with tempfile.TemporaryDirectory() as tmp:
-        code, ran, out, _ = scenario(Path(tmp), state_listing=TILES, state_probes=probed, state_sums=hashed)
+        code, ran, out, sync = scenario(Path(tmp), state_listing=TILES, state_probes=probed, state_sums=hashed)
         check(out.get("changed") == "false" and ran == ["list_bucket.py"],
               "same listing, all probed and hashed: nothing runs, changed=false")
+        check(json.loads(sync.BASE_FILE.read_text()) == {"seq": 4, "run": "r4", "generation": "g"}
+              and sync.SEQ_FILE.read_text().strip() == "5",
+              "the run records the manifest it started from and takes the next number")
     with tempfile.TemporaryDirectory() as tmp:
         code, ran, out, _ = scenario(Path(tmp), state_listing=TILES, state_probes=probed, state_sums=hashed,
                                      force=True)
@@ -147,14 +156,14 @@ def main() -> int:
     with tempfile.TemporaryDirectory() as tmp:
         remote = Path(tmp) / "remote"
         remote.mkdir()
-        (remote / "pending.json").write_text(json.dumps({"pending": True, "events": []}))
+        (remote / "state.json").write_text(json.dumps({"pending": True, "events": [], "seq": 4, "run": "r4"}))
         code, ran, out, _ = scenario(Path(tmp), state_listing=TILES, state_probes=probed, state_sums=hashed)
         check(out.get("changed") == "true" and "assemble.py" in ran,
               "a pending publish (not committed) rebuilds with nothing new upstream")
     with tempfile.TemporaryDirectory() as tmp:
         remote = Path(tmp) / "remote"
         remote.mkdir()
-        (remote / "pending.json").write_text(json.dumps({"pending": False, "events": []}))
+        (remote / "state.json").write_text(json.dumps({"pending": False, "events": [], "seq": 4, "run": "r4"}))
         code, ran, out, _ = scenario(Path(tmp), state_listing=TILES, state_probes=probed, state_sums=hashed)
         check(out.get("changed") == "false", "a cleared pending flag leaves the fast path")
     with tempfile.TemporaryDirectory() as tmp:
