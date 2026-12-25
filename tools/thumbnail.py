@@ -169,6 +169,20 @@ def write_png(target: Path, out: np.ndarray) -> None:
         aux.unlink()
 
 
+def composite(rgba: np.ndarray, base_fn) -> tuple[np.ndarray | None, float]:
+    """The imagery over the basemap (base_fn(), fetched only when needed),
+    on an orange halo HALO_PX wide; and the share of the frame that imagery
+    and halo cover. None for the image when that share is under MIN_COVER."""
+    halo = dilate(rgba[3] > 0, HALO_PX)
+    cover = float(halo.mean())
+    if cover < MIN_COVER:
+        return None, cover
+    alpha = rgba[3:4].astype("float32") / 255
+    base = base_fn().astype("float32")
+    base[:, halo] = np.array(FOOTPRINT_RGB, dtype="float32")[:, None]
+    return (rgba[:3].astype("float32") * alpha + base * (1 - alpha)).round().astype("uint8"), cover
+
+
 def digest(path: Path) -> str | None:
     """sha256 multihash of path, as file:checksum records it; None if absent."""
     if not path.exists():
@@ -223,7 +237,7 @@ def render_footprints(event: str, target: Path, stamp: Path, force: bool) -> str
                      default_value=1, dtype="uint8", all_touched=True).astype(bool)
     cover = float(fill.mean())
     if cover < MIN_COVER:
-        return f"FAILED gate 1: footprints cover {cover:.1%} of the frame (< {MIN_COVER:.0%})"
+        return f"FAILED gate 1: footprints cover {cover:.1%} of the frame (< {MIN_COVER:.1%})"
     out = basemap(bounds).astype("float32")
     color = np.array(FOOTPRINT_RGB, dtype="float32")[:, None]
     out[:, fill] = out[:, fill] * 0.45 + color * 0.55
@@ -257,14 +271,9 @@ def render(event: str, force: bool) -> str:
     with rasterio.open(tif) as ds:
         reproject(rasterio.band(ds, [1, 2, 3, 4]), rgba, dst_transform=dst_transform, dst_crs="EPSG:3857",
                   resampling=Resampling.bilinear)
-    alpha = rgba[3:4].astype("float32") / 255
-    halo = dilate(rgba[3] > 0, HALO_PX)
-    cover = float(halo.mean())
-    if cover < MIN_COVER:
-        return f"FAILED gate 1: imagery and its halo cover {cover:.1%} of the frame (< {MIN_COVER:.0%})"
-    base = basemap(bounds).astype("float32")
-    base[:, halo] = np.array(FOOTPRINT_RGB, dtype="float32")[:, None]
-    out = (rgba[:3].astype("float32") * alpha + base * (1 - alpha)).round().astype("uint8")
+    out, cover = composite(rgba, lambda: basemap(bounds))
+    if out is None:
+        return f"FAILED gate 1: imagery and its halo cover {cover:.1%} of the frame (< {MIN_COVER:.1%})"
     write_png(target, out)
     write_stamp(stamp, target, tiles_signature=meta["tiles_signature"], cover=round(cover, 4))
     return f"written, imagery and its halo cover {cover:.0%} of the frame"

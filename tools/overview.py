@@ -87,6 +87,18 @@ def load_tiles(event: str) -> list[tuple]:
         from '{path}' where "eri:georeferencing" <> 'none' order by datetime, id""").fetchall()
 
 
+def tile_alpha(rgb: np.ndarray, mask: np.ndarray, all_valid: bool, kind: str | None) -> np.ndarray:
+    """The alpha of a tile read at reduced resolution (0 or 255).
+
+    The mask GDAL reports, except where it cannot be trusted: with no alpha,
+    nodata or mask band (all_valid) the black collar is data to GDAL, and
+    an internal mask band ("internal") marks every pixel valid at its
+    overview levels in every 2020 tile sampled. There pure black is fill."""
+    if all_valid or kind == "internal":
+        return np.where((rgb.max(axis=0) > 0) & (mask > 0), 255, 0).astype("uint8")
+    return np.where(mask > 0, 255, 0).astype("uint8")
+
+
 def render_tile(grid, tile) -> tuple[int, int, np.ndarray] | str | None:
     """Read one tile at about the grid's resolution and reproject it onto its
     window of the grid. Runs in a worker process: GDAL reads from threads of
@@ -118,17 +130,13 @@ def render_tile(grid, tile) -> tuple[int, int, np.ndarray] | str | None:
             time.sleep(3 * (attempt + 1))
     else:
         return f"{url}: {err}"
-    if all_valid or _mask == "internal":
-        # No alpha band, nodata or mask band: the black collar is data to
-        # GDAL, so treat pure black as fill here. The same for an internal
-        # mask band: in the 2020 tiles sampled, its overview levels mark
-        # every pixel valid (only full resolution is masked).
-        alpha = np.where((rgb.max(axis=0) > 0) & (mask > 0), 255, 0).astype("uint8")
-    else:
-        alpha = np.where(mask > 0, 255, 0).astype("uint8")
+    alpha = tile_alpha(rgb, mask, all_valid, _mask)
     src = np.concatenate([rgb, alpha[None]], axis=0)
     a, b, c, d, ee, f = tr
-    src_transform = rasterio.Affine(a * shape[1] / out_w, b, c, d, ee * shape[0] / out_h, f)
+    # Each column coefficient scales with the width, each row one with the
+    # height (b and d are 0 in every NOAA tile, but stay correct if not).
+    sx, sy = shape[1] / out_w, shape[0] / out_h
+    src_transform = rasterio.Affine(a * sx, b * sy, c, d * sx, ee * sy, f)
     dst = np.zeros((4, dst_h, dst_w), dtype="uint8")
     dst_transform = from_origin(x0 + col0 * res, y0 - row0 * res, res, res)
     reproject(src, dst, src_transform=src_transform, src_crs=crs, dst_transform=dst_transform,
