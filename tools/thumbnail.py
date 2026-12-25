@@ -133,7 +133,9 @@ def footprints(event: str) -> tuple[list, str]:
 
     rows = duckdb.sql(f"""select bbox.xmin, bbox.ymin, bbox.xmax, bbox.ymax, assets.image.href
         from '{ITEMS_DIR / f"{event}.parquet"}' order by 5""").fetchall()
-    sig = hashlib.sha256("\0".join(f"{r[4]} {r[0]:.6f} {r[1]:.6f}" for r in rows).encode()).hexdigest()
+    # "v2": all four corners (v1 hashed only the south-west one).
+    sig = hashlib.sha256(("v2\0" + "\0".join(f"{r[4]} {r[0]:.6f} {r[1]:.6f} {r[2]:.6f} {r[3]:.6f}"
+                                               for r in rows)).encode()).hexdigest()
     return [r[:4] for r in rows], sig
 
 

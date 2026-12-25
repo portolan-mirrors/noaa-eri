@@ -300,6 +300,55 @@ def item_assets_template(items: list[dict]) -> dict:
     return {"image": template}
 
 
+def committed_clean(*paths: Path) -> bool:
+    """True when each path is in HEAD and unmodified in the working tree."""
+    for path in paths:
+        if subprocess.run(["git", "cat-file", "-e", f"HEAD:./{path.name}"], cwd=path.parent,
+                          capture_output=True).returncode:
+            return False
+    return not subprocess.run(["git", "status", "--porcelain", "--", *map(str, paths)], cwd=CATALOG,
+                              capture_output=True, text=True, check=True).stdout.strip()
+
+
+def thumbnail_asset(eid: str, event_dir: Path, items: list[dict], existing: dict | None,
+                    projected: bool) -> dict | None:
+    """The thumbnail asset for an event built from work/items, checked
+    before anything of the event is written. The image must show the
+    current tiles: thumbnail.py drew it from them (its stamp records them
+    and the image's checksum), or it is the committed image, unmodified,
+    and the committed collection.json records the same tiles."""
+    thumb = event_dir / "thumbnail.png"
+    if not thumb.exists():
+        return None
+    stamp_path = OVERVIEW_DIR / f"{eid}.thumbnail.json"
+    png = file_fields(thumb)["file:checksum"]
+    old = published_assets(existing).get("thumbnail") or {}
+    committed = committed_clean(thumb, event_dir / "collection.json")
+    if projected:
+        now = overview.tiles_signature(overview.load_tiles(eid))
+        current = thumbnail.stamp_holds(stamp_path, thumb, "tiles_signature", now) or (
+            committed and old.get("file:checksum") == png
+            and published_assets(existing).get("overview", {}).get("eri:tiles_signature") == now)
+    else:
+        now = thumbnail.footprints(eid)[1]
+        current = thumbnail.stamp_holds(stamp_path, thumb, "footprints_signature", now) or (
+            committed and old.get("file:checksum") == png and old.get("eri:footprints_signature") == now)
+    if not current:
+        sys.exit(f"{eid}: thumbnail.png was not drawn from the current tiles; run tools/overview.py and "
+                 "tools/thumbnail.py, or restore it with git. Nothing of this event was written.")
+    asset = {
+        "href": "./thumbnail.png", "type": "image/png", "title": "Thumbnail",
+        "description": ("The overview over a basemap, framed 3:2." if projected else
+                        "The footprints of the tiles (NOAA's approximate boxes for oblique photos) over a "
+                        "basemap, framed 3:2."),
+        "roles": ["thumbnail"], **file_fields(thumb)}
+    if not projected:
+        # thumbnail.py compares this with the current footprints, so a
+        # runner with no work/overviews does not redraw an unchanged image.
+        asset["eri:footprints_signature"] = now
+    return asset
+
+
 def write_collection(prefix: str, meta: dict, items: list[dict], from_published: bool) -> dict:
     eid = items[0]["collection"]
     year = event_year(prefix)
@@ -309,6 +358,9 @@ def write_collection(prefix: str, meta: dict, items: list[dict], from_published:
     existing = load_json(event_dir / "collection.json")
     title = meta.get("title") or prefix.replace("_", " ")
     parquet = event_dir / "items.parquet"
+    projected = any(i["properties"].get("eri:georeferencing") != "none" for i in items)
+    # Checked first: a rejected thumbnail leaves the event as it was.
+    thumb_asset = None if from_published else thumbnail_asset(eid, event_dir, items, existing, projected)
     if not from_published:
         # The tree is written from the rows read back, so the item JSON and
         # the mirror hold the same values, and CI's --from-published rebuild
@@ -343,48 +395,18 @@ def write_collection(prefix: str, meta: dict, items: list[dict], from_published:
             **file_fields(parquet),
         },
     }
-    projected = any(i["properties"].get("eri:georeferencing") != "none" for i in items)
     ov = overview_asset(eid, event_dir, existing, projected, from_published)
     if not ov:
         (event_dir / "overview.tif").unlink(missing_ok=True)
     if ov:
         assets["overview"] = ov
-    thumb = event_dir / "thumbnail.png"
     if from_published:
         # The tracked image, which verify_publication() checked is the
         # published one.
         if "thumbnail" in published_assets(existing):
             assets["thumbnail"] = existing["assets"]["thumbnail"]
-    elif thumb.exists():
-        stamp_path = OVERVIEW_DIR / f"{eid}.thumbnail.json"
-        old = (existing or {}).get("assets", {}).get("thumbnail") or {}
-        # The image must show the current tiles: either thumbnail.py drew it
-        # from them (its stamp), or it is the tracked image and the tracked
-        # collection records the same tiles.
-        png = file_fields(thumb)["file:checksum"]
-        if projected:
-            now = overview.tiles_signature(overview.load_tiles(eid))
-            current = thumbnail.stamp_holds(stamp_path, thumb, "tiles_signature", now) or (
-                old.get("file:checksum") == png
-                and published_assets(existing).get("overview", {}).get("eri:tiles_signature") == now)
-        else:
-            now = thumbnail.footprints(eid)[1]
-            current = thumbnail.stamp_holds(stamp_path, thumb, "footprints_signature", now) or (
-                old.get("file:checksum") == png and old.get("eri:footprints_signature") == now)
-        if not current:
-            sys.exit(f"{eid}: thumbnail.png was not drawn from the current tiles; run tools/overview.py and "
-                     "tools/thumbnail.py, or restore it with git")
-        from_footprints = not projected
-        assets["thumbnail"] = {
-            "href": "./thumbnail.png", "type": "image/png", "title": "Thumbnail",
-            "description": ("The footprints of the tiles (NOAA's approximate boxes for oblique photos) over a "
-                            "basemap, framed 3:2." if from_footprints else
-                            "The overview over a basemap, framed 3:2."),
-            "roles": ["thumbnail"], **file_fields(thumb)}
-        if from_footprints:
-            # thumbnail.py compares this with the current footprints, so a
-            # runner with no work/overviews does not redraw an unchanged image.
-            assets["thumbnail"]["eri:footprints_signature"] = now
+    elif thumb_asset:
+        assets["thumbnail"] = thumb_asset
 
     via = meta.get("viewer") or "https://storms.ngs.noaa.gov/"
     links = [
