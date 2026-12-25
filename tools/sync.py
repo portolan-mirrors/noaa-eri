@@ -52,8 +52,9 @@ DIFF = SYNC / "diff.json"
 PROBE_STATE = PROBE_DIR / "shard-0-state.parquet"
 CHECKSUM_STATE = CHECKSUM_DIR / "shard-0-state.parquet"
 PREVIOUS_EVENTS = SYNC / "previous-events.json"
+PENDING = SYNC / "pending.json"
 STATE_FILES = {"listing.parquet": PREVIOUS, "probe.parquet": PROBE_STATE, "checksums.parquet": CHECKSUM_STATE,
-               "events.json": PREVIOUS_EVENTS}
+               "events.json": PREVIOUS_EVENTS, "pending.json": PENDING}
 # What publish_state.py uploads, as written by compact_state().
 OUT = {"listing.parquet": LISTING, "probe.parquet": SYNC / "probe.parquet",
        "checksums.parquet": SYNC / "checksums.parquet", "events.json": SYNC / "events.json"}
@@ -158,7 +159,16 @@ def known_events() -> set[str]:
              for p in CATALOG.glob("[0-9][0-9][0-9][0-9]/*/collection.json")}
     if PREVIOUS_EVENTS.exists():
         known |= set(json.loads(PREVIOUS_EVENTS.read_text()))
+    known |= set(pending().get("events", []))
     return known
+
+
+def pending() -> dict:
+    """sync/pending.json when it says a rebuild is pending, else {}."""
+    if not PENDING.exists():
+        return {}
+    doc = json.loads(PENDING.read_text())
+    return doc if doc.get("pending") else {}
 
 
 def vanished_events(listing: dict) -> list[str]:
@@ -214,7 +224,10 @@ def main() -> int:
     print(f"\nlisting diff: {report['added']} added, {report['removed']} removed, {report['changed']} changed; "
           f"{unprobed:,} tiles unprobed, {unhashed:,} unhashed")
     SYNC.mkdir(parents=True, exist_ok=True)
-    if not (moved or unprobed or (unhashed and args.hash_budget_gb > 0) or args.force):
+    # Pending: an earlier run published (or kept progress) without
+    # committing and advancing the state; rebuild so git catches up.
+    report["pending"] = bool(pending())
+    if not (moved or unprobed or (unhashed and args.hash_budget_gb > 0) or args.force or report["pending"]):
         DIFF.write_text(json.dumps(report, indent=1) + "\n")
         print("unchanged: nothing to rebuild")
         output(changed="false")
@@ -241,12 +254,15 @@ def main() -> int:
     incomplete = json.loads((ITEMS_DIR / "report.json").read_text()).get("incomplete_events") or {}
     if incomplete:
         # Keep the probe and checksum work (the workflow uploads PROGRESS
-        # only), and publish nothing.
+        # only), and publish nothing. Unprobed tiles resolve themselves on
+        # later runs; an event with no usable tile needs a maintainer, so
+        # the workflow fails on it (blocked) after keeping the progress.
         compact_state(con)
         report["incomplete_events"] = incomplete
         DIFF.write_text(json.dumps(report, indent=1) + "\n")
+        blocked = sorted(e for e, why in incomplete.items() if any(r.startswith("no usable tile") for r in why))
         print(f"\nnot published: {json.dumps(incomplete)}; the probe and checksum progress is kept")
-        output(changed="false", progress="true")
+        output(changed="false", progress="true", blocked="true" if blocked else "false")
         return 0
     # --force does not reach overview.py: an overview is rebuilt only when
     # its tiles signature changes (bump RENDERER there to redraw them all).

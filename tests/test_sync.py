@@ -145,6 +145,19 @@ def main() -> int:
         state = pq.read_table(sync.OUT["checksums.parquet"]).to_pylist()
         check([r["key"] for r in state] == ["E_2020/f/a.tif"], "the checksum state keeps the listed, hashed tile")
     with tempfile.TemporaryDirectory() as tmp:
+        remote = Path(tmp) / "remote"
+        remote.mkdir()
+        (remote / "pending.json").write_text(json.dumps({"pending": True, "events": []}))
+        code, ran, out, _ = scenario(Path(tmp), state_listing=TILES, state_probes=probed, state_sums=hashed)
+        check(out.get("changed") == "true" and "assemble.py" in ran,
+              "a pending publish (not committed) rebuilds with nothing new upstream")
+    with tempfile.TemporaryDirectory() as tmp:
+        remote = Path(tmp) / "remote"
+        remote.mkdir()
+        (remote / "pending.json").write_text(json.dumps({"pending": False, "events": []}))
+        code, ran, out, _ = scenario(Path(tmp), state_listing=TILES, state_probes=probed, state_sums=hashed)
+        check(out.get("changed") == "false", "a cleared pending flag leaves the fast path")
+    with tempfile.TemporaryDirectory() as tmp:
         code, ran, out, _ = scenario(Path(tmp), state_listing=TILES, state_probes=probed, state_sums=None)
         check(out.get("changed") == "true" and "hash_assets.py" in ran and "probe.py" not in ran,
               "no checksum state: hashing is work, probing is not")
@@ -167,6 +180,12 @@ def main() -> int:
               and out.get("progress") == "true", "an event with unprobed tiles: nothing assembled or published, "
               "and the probe progress is kept")
         check(sync.OUT["probe.parquet"].exists(), "the kept progress is compacted for upload")
+        check(out.get("blocked") == "false", "unprobed tiles alone do not fail the run")
+    with tempfile.TemporaryDirectory() as tmp:
+        code, ran, out, _ = scenario(Path(tmp), state_listing=TILES, state_probes=probed, state_sums=hashed,
+                                     force=True, incomplete={"E_2020": ["no usable tile: every tile lacks"]})
+        check(out.get("progress") == "true" and out.get("blocked") == "true" and "assemble.py" not in ran,
+              "an event with no usable tile is blocked: progress kept, the workflow fails")
     with tempfile.TemporaryDirectory() as tmp:
         sync = fresh(Path(tmp))
         sync.SYNC.mkdir(parents=True)

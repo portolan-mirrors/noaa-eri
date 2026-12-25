@@ -61,6 +61,7 @@ jobs:
     outputs:
       changed: ${{ steps.detect.outputs.changed }}
       progress: ${{ steps.detect.outputs.progress }}
+      blocked: ${{ steps.detect.outputs.blocked }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -127,8 +128,17 @@ jobs:
             work/sync/probe.parquet
             work/sync/checksums.parquet
             work/sync/events.json
+            work/sync/pending.json
             work/listing/objects.parquet
           if-no-files-found: warn
+
+      # An event with no usable tile will not resolve itself: fail, so the
+      # report job opens an issue. The state job still keeps the progress.
+      - name: Stop on an event that needs a maintainer
+        if: steps.detect.outputs.blocked == 'true'
+        run: |
+          python3 -c "import json; print(json.dumps(json.load(open('work/sync/diff.json'))['incomplete_events'], indent=1))"
+          exit 1
 
       - name: Assume the Source Cooperative write role
         if: steps.detect.outputs.changed == 'true' && !inputs.dry_run
@@ -137,6 +147,13 @@ jobs:
           role-to-assume: arn:aws:iam::939788573396:role/source-coop-portolan-mirrors
           role-session-name: ${{ github.event.repository.name }}-${{ github.run_id }}
           aws-region: us-west-2
+
+      # Before the publish: if the publish, the commit or the state job then
+      # fails, the next run sees pending and rebuilds, publishes and commits
+      # even with nothing new upstream.
+      - name: Mark the publish pending
+        if: steps.detect.outputs.changed == 'true' && !inputs.dry_run
+        run: python tools/publish_state.py --confirm --mark-pending
 
       - name: Publish the catalog
         if: steps.detect.outputs.changed == 'true' && !inputs.dry_run
@@ -187,8 +204,9 @@ jobs:
   state:
     needs: [sync, commit]
     if: >-
-      always() && !inputs.dry_run && needs.sync.result == 'success' &&
-      ((needs.sync.outputs.changed == 'true' && needs.commit.result == 'success') ||
+      always() && !inputs.dry_run &&
+      ((needs.sync.result == 'success' && needs.sync.outputs.changed == 'true' &&
+        needs.commit.result == 'success') ||
        needs.sync.outputs.progress == 'true')
     runs-on: ubuntu-latest
     permissions:

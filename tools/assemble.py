@@ -356,6 +356,20 @@ def thumbnail_asset(eid: str, event_dir: Path, items: list[dict], existing: dict
     return asset
 
 
+def previous_updated(existing: dict | None, sig: str, rel: str) -> str:
+    """updated for a collection with items signature sig: kept from the
+    tracked collection, or else from the published one (a retry after a
+    failed commit publishes the same items again), if either records sig;
+    otherwise now."""
+    if existing and existing.get("eri:items_signature") == sig:
+        return existing["updated"]
+    try:
+        published = published_json(rel)
+    except (urllib.error.URLError, OSError, ValueError):
+        return NOW
+    return published["updated"] if published.get("eri:items_signature") == sig else NOW
+
+
 def write_collection(prefix: str, meta: dict, items: list[dict], published_doc: dict | None) -> dict:
     """published_doc: the verified published collection.json when the event
     is rebuilt from its publication, else None."""
@@ -380,8 +394,7 @@ def write_collection(prefix: str, meta: dict, items: list[dict], published_doc: 
     k = grid_step(items)
     flight_stats = write_event_tree(event_dir, rel_dir, title, items, k)
     sig = signature(items)
-    keep_updated = existing and existing.get("eri:items_signature") == sig
-    updated = existing["updated"] if keep_updated else NOW
+    updated = previous_updated(existing, sig, f"{rel_dir}/collection.json")
 
     dts = sorted(i["properties"]["datetime"] for i in items)
     bbox = union_bbox(items)
@@ -480,6 +493,11 @@ def write_collection(prefix: str, meta: dict, items: list[dict], published_doc: 
 # ------------------------------------------------------------ years and root
 
 def write_years_and_root(events: dict) -> None:
+    # A year whose last collection was removed keeps no catalog of its own.
+    for year_dir in CATALOG.glob("[0-9][0-9][0-9][0-9]"):
+        if not any(year_dir.glob("*/collection.json")):
+            for name in ("catalog.json", "README.md", "AGENTS.md"):
+                (year_dir / name).unlink(missing_ok=True)
     colls = []
     for path in sorted(CATALOG.glob("[0-9][0-9][0-9][0-9]/*/collection.json")):
         colls.append(json.loads(path.read_text()))
