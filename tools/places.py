@@ -5,7 +5,10 @@ Each tile goes to the Natural Earth 1:10m admin-1 division (state,
 province, parish, island district) its footprint overlaps most; a tile that
 overlaps none (water, or shore beyond the 1:10m outline) is "off the 1:10m coastline". Natural Earth is public domain. The zip is
 downloaded once into work/upstream/ne/ and checked against a pinned sha256,
-so every build counts against the same boundaries.
+so every build counts against the same boundaries. It comes from the copy
+in this mirror's bucket (vendor/, outside the catalog, named by its sha256,
+never replaced), else from Natural Earth; each source is retried, and
+tools/sync.py fetches it before any other work.
 
 Run: .venv/bin/python tools/places.py <items.parquet>   (prints the counts)
 """
@@ -13,6 +16,7 @@ from __future__ import annotations
 
 import hashlib
 import sys
+import time
 import urllib.request
 from pathlib import Path
 
@@ -20,8 +24,11 @@ import duckdb
 
 from eri_common import WORK
 
-NE_URL = "https://naciscdn.org/naturalearth/10m/cultural/ne_10m_admin_1_states_provinces.zip"
 NE_SHA256 = "efc59726337323058f9446210adc96673179cd344e053666ee3d28cb58ba2b05"
+NE_URLS = [
+    f"https://data.source.coop/portolan-mirrors/noaa-eri/vendor/ne_10m_admin_1_states_provinces-{NE_SHA256[:8]}.zip",
+    "https://naciscdn.org/naturalearth/10m/cultural/ne_10m_admin_1_states_provinces.zip",
+]
 NE_ZIP = WORK / "upstream" / "ne" / "ne_10m_admin_1_states_provinces.zip"
 NE_CITATION = ("[Natural Earth](https://www.naturalearthdata.com/downloads/10m-cultural-vectors/) 1:10m admin-1 "
                "boundaries, public domain")
@@ -31,19 +38,32 @@ _con: duckdb.DuckDBPyConnection | None = None
 
 
 def ne_zip() -> Path:
-    """The Natural Earth zip, downloaded if missing; exits if its sha256 is not the pinned one."""
-    if not NE_ZIP.exists():
-        NE_ZIP.parent.mkdir(parents=True, exist_ok=True)
-        part = NE_ZIP.with_suffix(".part")
-        with urllib.request.urlopen(NE_URL, timeout=300) as resp, part.open("wb") as out:
-            while chunk := resp.read(1 << 20):
-                out.write(chunk)
-        part.replace(NE_ZIP)
-    digest = hashlib.sha256(NE_ZIP.read_bytes()).hexdigest()
-    if digest != NE_SHA256:
-        sys.exit(f"{NE_ZIP}: sha256 {digest}, expected {NE_SHA256}; Natural Earth changed the file. "
-                 "Check the new boundaries, then update NE_SHA256.")
-    return NE_ZIP
+    """The Natural Earth zip with the pinned sha256, downloaded if missing.
+    Tries each source in NE_URLS three times; a download with another sha256
+    is discarded. Exits when no source gives the pinned file."""
+    if NE_ZIP.exists() and hashlib.sha256(NE_ZIP.read_bytes()).hexdigest() == NE_SHA256:
+        return NE_ZIP
+    NE_ZIP.parent.mkdir(parents=True, exist_ok=True)
+    part = NE_ZIP.with_suffix(".part")
+    problems = []
+    for url in NE_URLS:
+        for attempt in range(3):
+            try:
+                with urllib.request.urlopen(url, timeout=300) as resp, part.open("wb") as out:
+                    while chunk := resp.read(1 << 20):
+                        out.write(chunk)
+            except OSError as exc:  # URLError, HTTPError and socket errors
+                problems.append(f"{url}: {exc}")
+                time.sleep(5 * (attempt + 1))
+                continue
+            digest = hashlib.sha256(part.read_bytes()).hexdigest()
+            if digest == NE_SHA256:
+                part.replace(NE_ZIP)
+                return NE_ZIP
+            problems.append(f"{url}: sha256 {digest}, not the pinned {NE_SHA256}")
+            break  # a different file will not change on retry
+    part.unlink(missing_ok=True)
+    sys.exit("no source gave the pinned Natural Earth admin-1 zip:\n  " + "\n  ".join(problems))
 
 
 def connection() -> duckdb.DuckDBPyConnection:

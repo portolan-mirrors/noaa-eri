@@ -364,6 +364,7 @@ ORDER BY {point_order};
 ## License and source
 
 U.S. public domain ([terms](../../README.md#license)). Source: `s3://noaa-eri-pds/{prefix}/`. {via_md}
+How this index is built: [provenance](../../README.md#provenance).
 """
     quirks = ("\n".join(f"- {x}" for x in quirk_list)
               or "None beyond the catalog-wide ones in the catalog's [AGENTS.md](../../AGENTS.md#quirks-that-produce-wrong-answers).")

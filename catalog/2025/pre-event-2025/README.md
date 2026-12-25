@@ -50,3 +50,4 @@ HAVING count(*) <> 18737 OR count(*) FILTER (WHERE NOT "eri:cog") <> 0;
 ## License and source
 
 U.S. public domain ([terms](../../README.md#license)). Source: `s3://noaa-eri-pds/2025_Pre_Event/`. NOAA's viewer index: <https://storms.ngs.noaa.gov/>.
+How this index is built: [provenance](../../README.md#provenance).

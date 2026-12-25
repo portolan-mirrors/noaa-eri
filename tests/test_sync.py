@@ -119,6 +119,7 @@ def scenario(tmp: Path, *, state_listing, state_probes, state_sums, force=False,
         return True
 
     sync.run, sync.fetch = run, fetch
+    sync.places.ne_zip = lambda: None  # offline: no boundaries download
     sync.output = lambda **kw: out.update(kw)
     sys.argv = ["sync.py"] + (["--force"] if force else [])
     try:

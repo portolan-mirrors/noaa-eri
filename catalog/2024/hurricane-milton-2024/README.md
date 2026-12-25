@@ -61,3 +61,4 @@ HAVING count(*) <> 5954 OR count(*) FILTER (WHERE NOT "eri:cog") <> 0;
 ## License and source
 
 U.S. public domain ([terms](../../README.md#license)). Source: `s3://noaa-eri-pds/2024_Hurricane_Milton/`. NOAA's viewer for this event: <https://storms.ngs.noaa.gov/storms/milton/index.html>.
+How this index is built: [provenance](../../README.md#provenance).

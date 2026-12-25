@@ -41,6 +41,7 @@ from pathlib import Path
 
 import duckdb
 
+import places
 from eri_common import (CATALOG, CHECKSUM_DIR, EVENTS_FILE, ITEMS_DIR, LISTING, PROBE_DIR, ROOT, STATE_BASE, UPSTREAM_INDEX,
                         UPSTREAM_INDEX_URL, WORK, probe_source, tile_parts)
 
@@ -243,6 +244,8 @@ def main() -> int:
         print(f"state written to {SYNC}; upload it with tools/publish_state.py after the catalog")
         return 0
 
+    # The boundaries the READMEs' "Where" counts use: fail now, not after probing and hashing.
+    places.ne_zip()
     run("list_bucket.py")
     had_state = fetch_state()
     new = tiles(LISTING)
