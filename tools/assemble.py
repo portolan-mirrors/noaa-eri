@@ -44,6 +44,7 @@ import rustac
 
 import docs_gen
 import overview
+import thumbnail
 from eri_common import CATALOG, EVENTS_FILE, ITEMS_DIR, OVERVIEW_DIR, WORK, event_year, flight_id
 from eri_site import (LICENSE_LINKS, PORTOLAN_SCHEMA, PROVIDERS, ROOT_TITLE, dump, nav_links,
                       public_url, write_text)
@@ -355,9 +356,25 @@ def write_collection(prefix: str, meta: dict, items: list[dict], from_published:
         if "thumbnail" in published_assets(existing):
             assets["thumbnail"] = existing["assets"]["thumbnail"]
     elif thumb.exists():
-        stamp = load_json(OVERVIEW_DIR / f"{eid}.thumbnail.json") or {}
+        stamp_path = OVERVIEW_DIR / f"{eid}.thumbnail.json"
         old = (existing or {}).get("assets", {}).get("thumbnail") or {}
-        from_footprints = "footprints_signature" in stamp or (not stamp and "eri:footprints_signature" in old)
+        # The image must show the current tiles: either thumbnail.py drew it
+        # from them (its stamp), or it is the tracked image and the tracked
+        # collection records the same tiles.
+        png = file_fields(thumb)["file:checksum"]
+        if projected:
+            now = overview.tiles_signature(overview.load_tiles(eid))
+            current = thumbnail.stamp_holds(stamp_path, thumb, "tiles_signature", now) or (
+                old.get("file:checksum") == png
+                and published_assets(existing).get("overview", {}).get("eri:tiles_signature") == now)
+        else:
+            now = thumbnail.footprints(eid)[1]
+            current = thumbnail.stamp_holds(stamp_path, thumb, "footprints_signature", now) or (
+                old.get("file:checksum") == png and old.get("eri:footprints_signature") == now)
+        if not current:
+            sys.exit(f"{eid}: thumbnail.png was not drawn from the current tiles; run tools/overview.py and "
+                     "tools/thumbnail.py, or restore it with git")
+        from_footprints = not projected
         assets["thumbnail"] = {
             "href": "./thumbnail.png", "type": "image/png", "title": "Thumbnail",
             "description": ("The footprints of the tiles (NOAA's approximate boxes for oblique photos) over a "
@@ -367,8 +384,7 @@ def write_collection(prefix: str, meta: dict, items: list[dict], from_published:
         if from_footprints:
             # thumbnail.py compares this with the current footprints, so a
             # runner with no work/overviews does not redraw an unchanged image.
-            assets["thumbnail"]["eri:footprints_signature"] = (
-                stamp.get("footprints_signature") or old["eri:footprints_signature"])
+            assets["thumbnail"]["eri:footprints_signature"] = now
 
     via = meta.get("viewer") or "https://storms.ngs.noaa.gov/"
     links = [
@@ -549,8 +565,11 @@ def main() -> int:
     if args.from_published or args.fill_from_published:
         # A committed collection deleted in the working tree would drop out
         # of the glob below, and so out of the links: refuse it instead.
-        committed = subprocess.run(["git", "ls-files", "--", "[0-9][0-9][0-9][0-9]/*/collection.json"],
+        # From HEAD, so a staged deletion (git rm) counts as missing too.
+        committed = subprocess.run(["git", "ls-tree", "-r", "--name-only", "HEAD", "--", "."],
                                    cwd=CATALOG, capture_output=True, text=True, check=True).stdout.split()
+        committed = [c for c in committed if len(Path(c).parts) == 3 and Path(c).name == "collection.json"
+                     and Path(c).parts[0].isdigit()]
         gone = [c for c in committed if not (CATALOG / c).exists()]
         if gone:
             sys.exit(f"committed collections missing from the working tree: {', '.join(gone)}; "
