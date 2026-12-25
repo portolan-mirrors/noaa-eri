@@ -88,6 +88,10 @@ matter:
   object key in NOAA's bucket. The href equals the `assets.visual.href` of NOAA's own index
   (`https://noaa-eri-pds.s3.amazonaws.com/noaa_eri_stac.parquet`) for every tile that index lists.
   NOAA's `id` column holds numbers (as text), not file names; join on the href instead.
+- `"eri:flight"`, lowercased with each run of characters other than a-z and 0-9 turned into `-`, is
+  the id and directory of the flight subcatalog (leading and trailing `-` dropped): `20240927a_RGB` →
+  `20240927a-rgb`.
+- `"eri:etag"` is the ETag of the tile's object key in NOAA's bucket listing.
 - Pre-event and event collections of the same area join spatially (`ST_Intersects` on `geometry`).
 
 ## Quirks that produce wrong answers
