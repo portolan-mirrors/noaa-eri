@@ -240,8 +240,9 @@ def overview_description(res: float, width: int, height: int, placeholder: bool)
     order = ("stacked by item id: every date here is NOAA's January 1 placeholder, so the order says nothing "
              "about which flight is newer" if placeholder else "latest flight on top")
     return (f"Every map-projected tile of the event, read from the tiles' internal overviews and mosaicked at "
-            f"{res:.6f} degree ({width} x {height} pixels), {order}. A browsing aid, not for measurement: use "
-            "the tiles.")
+            f"{res:.6f} degree ({width} x {height} pixels), {order}, then each colour band stretched to its "
+            "own 2nd to 98th percentile (NOAA's frames are dark and low in contrast). A browsing aid, not "
+            "for measurement or colour: use the tiles.")
 
 
 def described(asset: dict | None, placeholder: bool) -> dict | None:

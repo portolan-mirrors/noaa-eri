@@ -255,7 +255,7 @@
    "href": "./overview.tif",
    "type": "image/tiff; application=geotiff; profile=cloud-optimized",
    "title": "Overview mosaic (RGBA COG, WGS 84)",
-   "description": "Every map-projected tile of the event, read from the tiles' internal overviews and mosaicked at 0.008716 degree (2048 x 1699 pixels), latest flight on top. A browsing aid, not for measurement: use the tiles.",
+   "description": "Every map-projected tile of the event, read from the tiles' internal overviews and mosaicked at 0.008716 degree (2048 x 1699 pixels), latest flight on top, then each colour band stretched to its own 2nd to 98th percentile (NOAA's frames are dark and low in contrast). A browsing aid, not for measurement or colour: use the tiles.",
    "roles": [
     "visual",
     "overview"
@@ -275,9 +275,9 @@
     -0.00871591796875,
     32.4501
    ],
-   "eri:tiles_signature": "96e1c39cf30fa066a0ef64c471bf2b2b7dc7ac41bacb3cc48b829be742bf7447",
-   "file:size": 63557,
-   "file:checksum": "1220f3512d3e068a1a177837f2c1fed8b6bc521a277c610efdfe46695d5c2ce234eb"
+   "eri:tiles_signature": "1e4f8db344bce3b189a406220e3c89a30f97154f36f06b158ab99de92dd64513",
+   "file:size": 66474,
+   "file:checksum": "122095f00b6559375d3e7b140681eed7bbdf7b70585708b8895a63c72cfa5e8eea9a"
   },
   "thumbnail": {
    "href": "./thumbnail.png",
@@ -287,8 +287,8 @@
    "roles": [
     "thumbnail"
    ],
-   "file:size": 40425,
-   "file:checksum": "122096d64b4813e49d3aa3979744ef5a2cbca4252d91b4967bb5239963783be29c0f"
+   "file:size": 40558,
+   "file:checksum": "122065112000036d482045f6e408ec455285cc01189cb876ce272ebf4c140083cd67"
   }
  },
  "links": [

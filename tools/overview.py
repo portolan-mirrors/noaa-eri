@@ -7,7 +7,8 @@ grid of at most MAX_PX pixels on the long side over the event's extent,
 reads each tile at about that resolution (GDAL serves the read from the
 nearest internal overview, so only a few kilobytes of each tile move),
 reprojects it onto the grid and pastes it, oldest flight first so the latest
-imagery is on top. Pixels a tile marks as transparent, and pure black collar
+imagery is on top, then stretches each colour band to its own 2nd-98th
+percentile over the opaque pixels. Pixels a tile marks as transparent, and pure black collar
 pixels of tiles with no mask, stay transparent.
 
 Output: work/overviews/<event-id>.tif, an RGBA COG (DEFLATE), and
@@ -51,7 +52,12 @@ from eri_site import public_url  # noqa: E402
 MAX_PX = 2048
 # Part of every tiles signature: bump it when a change to render_tile or
 # paste changes the pixels, so every overview is rebuilt once.
-RENDERER = "3"
+RENDERER = "4"
+# Per-band stretch of the finished mosaic: each colour band's STRETCH
+# percentiles over the opaque pixels map to 1 and 255. NOAA's tiles are dark,
+# low-contrast aerial frames (most values sit in a narrow band), which read
+# as a muddy grey-brown on a map at overview scale.
+STRETCH = (2.0, 98.0)
 
 
 def tiles_signature(tiles: list[tuple]) -> str:
@@ -172,6 +178,22 @@ def paste(canvas, result) -> None:
     window[:, valid] = dst[:, valid]
 
 
+def stretch(canvas: np.ndarray) -> None:
+    """Stretch each colour band in place over the opaque pixels (see STRETCH).
+    The bands are stretched separately, which also takes out the colour cast
+    some flights have; alpha is unchanged."""
+    valid = canvas[3] > 0
+    if not valid.any():
+        return
+    for b in range(3):
+        v = canvas[b][valid]
+        lo, hi = np.percentile(v, STRETCH)
+        if hi <= lo:
+            continue
+        out = (v.astype(np.float32) - lo) / (hi - lo) * 254 + 1
+        canvas[b][valid] = np.clip(np.round(out), 1, 255).astype(np.uint8)
+
+
 def build(event: str, pool, force: bool, skip_published: bool = False) -> dict | None:
     tiles = load_tiles(event)
     if not tiles:
@@ -225,6 +247,7 @@ def build(event: str, pool, force: bool, skip_published: bool = False) -> dict |
         # An incomplete mosaic is never saved under the full tiles signature:
         # the previous overview stays, and the next run tries again.
         sys.exit(f"{event}: {len(errors)} tile reads failed after retries, first: {errors[0]}")
+    stretch(canvas)
     OVERVIEW_DIR.mkdir(parents=True, exist_ok=True)
     tmp = out.with_suffix(".tmp.tif")
     profile = dict(driver="COG", width=width, height=height, count=4, dtype="uint8", crs="EPSG:4326",
