@@ -121,7 +121,8 @@ state, so the next scheduled run redoes the work; to retry at once, start the wo
 the state job itself failed partway, start the workflow by hand with `force` set. To remove an event
 NOAA has taken down, set `"exclude": true` for it in `tools/events.json` and delete its directory in
 a pull request. Never edit the
-state files by hand; delete one to make the next run redo its work.
+state files by hand. Deleting `listing.parquet`, `probe.parquet` or `checksums.parquet` makes the
+next run redo that work; never delete `pending.json`, which orders the runs' state uploads.
 
 ### Publishing by hand
 

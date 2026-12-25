@@ -21,9 +21,11 @@ with nothing new in NOAA's bucket:
 - the full upload, after the commit: the four files, listing.parquet
   last, then pending.json set to not pending.
 
-pending.json also holds the sequence number of the run that last wrote the
-state. A run whose number is lower (a rerun of an older run's job) uploads
-nothing, so it cannot roll back a newer run's state or pending flag.
+pending.json also holds the sequence number and id of the run that last
+wrote the state. A run whose number is lower, or equal with another id (a
+rerun of an older run's job), uploads nothing and fails, so it cannot roll
+back a newer run's state or pending flag. Never delete pending.json: it
+holds the order.
 
 tools/sync.py writes the last two and compares the next run with all three.
 Run this only after tools/publish.py --confirm succeeded: the state must
@@ -36,9 +38,10 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import uuid
 
 import publish
-from sync import OUT, PROGRESS, SEQ_FILE
+from sync import OUT, PROGRESS, RUN_FILE, SEQ_FILE
 
 
 def main() -> int:
@@ -74,13 +77,18 @@ def main() -> int:
         return 0
     client = publish.s3_client(publish.aws_session(config), config)
     key = f"{prefix}/sync/pending.json"
-    seq = run_seq(client, bucket, key)
     live = get_json(client, bucket, key)
-    if live.get("seq", 0) > seq:
-        # A newer run already wrote the state: this one is superseded (a
-        # rerun of an older job), and must not roll the state back.
-        print(f"superseded: the live state is from run {live['seq']}, this is run {seq}; nothing uploaded")
-        return 0
+    if not live and object_exists(client, bucket, f"{prefix}/sync/listing.parquet"):
+        # The sequence lives in pending.json: without it, an old job could
+        # pass for a new one. Never delete it.
+        sys.exit("sync/pending.json is missing while sync/listing.parquet exists; restore pending.json "
+                 "(or delete the whole sync/ state) before uploading")
+    seq, run = identity(live)
+    if superseded(live, seq, run):
+        # A newer run (or another run with the same number) wrote the state
+        # since this run started: uploading would roll it back.
+        sys.exit(f"superseded: the live state is run {live.get('run')} #{live.get('seq')}, this is run {run} "
+                 f"#{seq}; nothing uploaded")
     if args.mark_pending or args.progress_only:
         # Pending first: a failure after it errs towards one more rebuild.
         # Keep the events of any live pending flag: a publish not yet
@@ -88,32 +96,48 @@ def main() -> int:
         events = set(live.get("events", [])) if live.get("pending") else set()
         if args.mark_pending and OUT["events.json"].exists():
             events |= set(json.loads(OUT["events.json"].read_text()))
-        put_json(client, bucket, key, {"pending": True, "seq": seq, "events": sorted(events)})
+        put_json(client, bucket, key, {"pending": True, "seq": seq, "run": run, "events": sorted(events)})
     # The listing last: sync.py diffs against it, so a run that dies midway
     # leaves the old listing and the next run redoes the work.
     for name in names:
         kind = "application/json" if name.endswith(".json") else "application/vnd.apache.parquet"
         client.upload_file(str(OUT[name]), bucket, f"{prefix}/sync/{name}", ExtraArgs={"ContentType": kind})
     if not (args.mark_pending or args.progress_only):
-        if get_json(client, bucket, key).get("seq", 0) > seq:
-            print("a newer run marked the state pending meanwhile: left pending, so the next run rebuilds")
-        else:
-            put_json(client, bucket, key, {"pending": False, "seq": seq, "events": []})
+        if superseded(get_json(client, bucket, key), seq, run):
+            sys.exit("a newer run marked the state pending meanwhile: left pending, so the next run rebuilds")
+        put_json(client, bucket, key, {"pending": False, "seq": seq, "run": run, "events": []})
     print("uploaded the sync state")
     return 0
 
 
-def run_seq(client, bucket: str, key: str) -> int:
-    """This run's sequence number: one more than the pending.json the run
-    started from. tools/sync.py writes it to work/sync/run-seq when it
-    fetches the state; a by-hand publish takes it from the live file at
-    --mark-pending and keeps it there for the later uploads."""
-    if SEQ_FILE.exists():
-        return int(SEQ_FILE.read_text())
-    seq = get_json(client, bucket, key).get("seq", 0) + 1
-    SEQ_FILE.parent.mkdir(parents=True, exist_ok=True)
-    SEQ_FILE.write_text(f"{seq}\n")
-    return seq
+def superseded(live: dict, seq: int, run: str) -> bool:
+    """True when the live state is newer than this run, or is another run's
+    with the same number (two runs that started from the same state)."""
+    return live.get("seq", 0) > seq or (live.get("seq", 0) == seq and live.get("run") not in (None, run))
+
+
+def identity(live: dict) -> tuple[int, str]:
+    """This run's sequence number and id. tools/sync.py writes both when it
+    fetches the state (work/sync/run-seq, work/sync/run-id: the number is
+    one more than the state it started from, the id is GITHUB_RUN_ID). A
+    by-hand publish, after tools/sync.py --compact-state-only cleared them,
+    takes the next number from the live state and a random id at
+    --mark-pending, and keeps both for its later uploads."""
+    if not SEQ_FILE.exists() or not RUN_FILE.exists():
+        SEQ_FILE.parent.mkdir(parents=True, exist_ok=True)
+        SEQ_FILE.write_text(f"{live.get('seq', 0) + 1}\n")
+        RUN_FILE.write_text(f"manual-{uuid.uuid4().hex[:12]}\n")
+    return int(SEQ_FILE.read_text()), RUN_FILE.read_text().strip()
+
+
+def object_exists(client, bucket: str, key: str) -> bool:
+    try:
+        client.head_object(Bucket=bucket, Key=key)
+        return True
+    except Exception as exc:  # noqa: BLE001 - botocore raises ClientError with a 404 code
+        if getattr(exc, "response", {}).get("Error", {}).get("Code") in ("404", "NoSuchKey", "NotFound"):
+            return False
+        raise
 
 
 def get_json(client, bucket: str, key: str) -> dict:

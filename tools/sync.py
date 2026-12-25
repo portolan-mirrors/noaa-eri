@@ -36,6 +36,7 @@ import subprocess
 import sys
 import urllib.error
 import urllib.request
+import uuid
 from pathlib import Path
 
 import duckdb
@@ -56,6 +57,7 @@ PENDING = SYNC / "pending.json"
 # This run's sequence number, one more than the fetched pending.json's
 # (tools/publish_state.py refuses to upload over a newer run's state).
 SEQ_FILE = SYNC / "run-seq"
+RUN_FILE = SYNC / "run-id"
 STATE_FILES = {"listing.parquet": PREVIOUS, "probe.parquet": PROBE_STATE, "checksums.parquet": CHECKSUM_STATE,
                "events.json": PREVIOUS_EVENTS, "pending.json": PENDING}
 # What publish_state.py uploads, as written by compact_state().
@@ -208,6 +210,10 @@ def main() -> int:
                     help="only write work/sync/ from the current work/ (for publishing a build by hand)")
     args = ap.parse_args()
     if args.compact_state_only:
+        # A new by-hand publish: publish_state.py --mark-pending takes a
+        # fresh number and id from the live state.
+        SEQ_FILE.unlink(missing_ok=True)
+        RUN_FILE.unlink(missing_ok=True)
         compact_state(duckdb.connect())
         write_events(OUT["events.json"])
         print(f"state written to {SYNC}; upload it with tools/publish_state.py after the catalog")
@@ -220,6 +226,7 @@ def main() -> int:
     SYNC.mkdir(parents=True, exist_ok=True)
     started_from = json.loads(PENDING.read_text()).get("seq", 0) if PENDING.exists() else 0
     SEQ_FILE.write_text(f"{started_from + 1}\n")
+    RUN_FILE.write_text(f"{os.environ.get('GITHUB_RUN_ID') or 'local-' + uuid.uuid4().hex[:12]}\n")
     new = tiles(LISTING)
     report = diff(tiles(PREVIOUS), new) if PREVIOUS.exists() else {
         "added": len(new), "removed": 0, "changed": 0, "note": "no listing state in the bucket yet"}
