@@ -273,8 +273,8 @@
     36.576357530212995
    ],
    "eri:tiles_signature": "ac39fee3de9a4ffbc5480054abb185b1166cd501765c22845da00557076448ca",
-   "file:size": 255458,
-   "file:checksum": "1220c61537ad2884eafb776fb089bbc7c3eb3cc3a89dd7dabf6c82f6f09fab8dd5e3"
+   "file:size": 255459,
+   "file:checksum": "1220b0a82a0fbf8f2818d893b0596ed69d450c2f56ada42d10ee1479a6b52804d360"
   },
   "thumbnail": {
    "href": "./thumbnail.png",
@@ -285,7 +285,7 @@
     "thumbnail"
    ],
    "file:size": 64025,
-   "file:checksum": "1220d4164a356df3216ef7f277bf232b6518aa9c43f3525e9d8c4235ec0d1a213269"
+   "file:checksum": "12203c289cc48f9bf5e6967d3e7c1244eabab369d3281c408702c6d59ccf4e31d14f"
   }
  },
  "links": [
