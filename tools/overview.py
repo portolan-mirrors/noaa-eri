@@ -50,8 +50,10 @@ from eri_common import CATALOG, id_year, ITEMS_DIR, OVERVIEW_DIR  # noqa: E402
 from eri_site import public_url  # noqa: E402
 
 MAX_PX = 2048
-# Part of every tiles signature: bump it when a change to render_tile or
-# paste changes the pixels, so every overview is rebuilt once.
+# Part of every tiles signature: bump it when a change to render_tile,
+# paste, stretch or STRETCH changes the pixels, so every overview is rebuilt
+# once. tools/assemble.py's overview description states STRETCH's
+# percentiles: change it with them.
 RENDERER = "4"
 # Per-band stretch of the finished mosaic: each colour band's STRETCH
 # percentiles over the opaque pixels map to 1 and 255. NOAA's tiles are dark,

@@ -63,6 +63,34 @@ def main() -> int:
     called = []
     out, cover = thumbnail.composite(blank, lambda: called.append(1) or np.zeros((3, h, w), "uint8"))
     check(out is None and cover == 0 and not called, "a blank frame fails gate 1 without fetching a basemap")
+    # stretch(): per band over the opaque pixels, alpha and transparent pixels untouched.
+    rng = np.random.default_rng(0)
+    c = np.zeros((4, 20, 20), "uint8")
+    c[0] = rng.integers(40, 60, (20, 20))
+    c[1] = rng.integers(100, 110, (20, 20))
+    c[2] = rng.integers(10, 200, (20, 20))
+    c[3, :, :10] = 255
+    c[:3, :, 10:] = 7
+    before = c.copy()
+    overview.stretch(c)
+    opaque = c[3] > 0
+    check((c[3] == before[3]).all(), "stretch leaves alpha unchanged")
+    check((c[:3][:, ~opaque] == 7).all(), "stretch leaves transparent pixels unchanged")
+    check(all(c[b][opaque].min() == 1 and c[b][opaque].max() == 255 for b in range(3)),
+          "each band's opaque values span 1 to 255")
+    order_kept = all((np.diff(c[b][opaque][np.argsort(before[b][opaque], kind="stable")].astype(int))
+                      >= 0).all() for b in range(3))
+    check(order_kept, "stretch keeps each band's order")
+    c2 = before.copy()
+    c2[:3, :, 10:] = 250
+    overview.stretch(c2)
+    check((c2[:3][:, opaque] == c[:3][:, opaque]).all(), "transparent pixels do not move the stretch")
+    for name, canvas in (("an all-transparent canvas", np.full((4, 5, 5), 9, "uint8") * [[[1]], [[1]], [[1]], [[0]]]),
+                         ("a constant band", np.stack([np.full((5, 5), 80)] * 3 + [np.full((5, 5), 255)]))):
+        canvas = canvas.astype("uint8")
+        copy = canvas.copy()
+        overview.stretch(canvas)
+        check((canvas == copy).all(), f"stretch leaves {name} unchanged")
     if failures:
         print(f"\n{len(failures)} failed")
         return 1
