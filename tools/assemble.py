@@ -546,6 +546,15 @@ def main() -> int:
     args = ap.parse_args()
     events = json.loads(EVENTS_FILE.read_text())
     tracked = {}
+    if args.from_published or args.fill_from_published:
+        # A committed collection deleted in the working tree would drop out
+        # of the glob below, and so out of the links: refuse it instead.
+        committed = subprocess.run(["git", "ls-files", "--", "[0-9][0-9][0-9][0-9]/*/collection.json"],
+                                   cwd=CATALOG, capture_output=True, text=True, check=True).stdout.split()
+        gone = [c for c in committed if not (CATALOG / c).exists()]
+        if gone:
+            sys.exit(f"committed collections missing from the working tree: {', '.join(gone)}; "
+                     "restore them with git, or commit their removal")
     for path in sorted(CATALOG.glob("[0-9][0-9][0-9][0-9]/*/collection.json")):
         c = json.loads(path.read_text())
         tracked[c["id"]] = (c["eri:prefix"], path.parent.parent.name)

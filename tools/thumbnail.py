@@ -22,6 +22,7 @@ Run: .venv/bin/python tools/thumbnail.py [--events id,id] [--force]
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import os
@@ -147,6 +148,26 @@ def write_png(target: Path, out: np.ndarray) -> None:
         aux.unlink()
 
 
+def digest(path: Path) -> str | None:
+    """sha256 multihash of path, as file:checksum records it; None if absent."""
+    if not path.exists():
+        return None
+    return "1220" + hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def stamp_holds(stamp: Path, target: Path, field: str, value: str) -> bool:
+    """True when stamp says target was drawn from value and target is still
+    the image it drew (its checksum is in the stamp)."""
+    if not stamp.exists():
+        return False
+    s = json.loads(stamp.read_text())
+    return s.get(field) == value and s.get("png") is not None and s.get("png") == digest(target)
+
+
+def write_stamp(stamp: Path, target: Path, **values) -> None:
+    stamp.write_text(json.dumps({**values, "png": digest(target)}) + "\n")
+
+
 def render_footprints(event: str, target: Path, stamp: Path, force: bool) -> str:
     """For an event with no overview (only oblique photos with no geotransform):
     the tiles' footprint boxes, from NOAA's index, over the basemap."""
@@ -154,11 +175,15 @@ def render_footprints(event: str, target: Path, stamp: Path, force: bool) -> str
     from shapely.geometry import box
 
     boxes, sig = footprints(event)
+    # Unchanged when the stamp, or else the tracked collection's thumbnail
+    # asset, records these footprints and the image's current checksum.
     published = CATALOG / id_year(event) / event / "collection.json"
-    recorded = (json.loads(stamp.read_text()).get("footprints_signature") if stamp.exists() else None) or (
-        json.loads(published.read_text()).get("assets", {}).get("thumbnail", {}).get("eri:footprints_signature")
-        if published.exists() else None)
-    if not force and target.exists() and recorded == sig:
+    asset = (json.loads(published.read_text()).get("assets", {}).get("thumbnail", {})
+             if published.exists() else {})
+    held = stamp_holds(stamp, target, "footprints_signature", sig) or (
+        not stamp.exists() and asset.get("eri:footprints_signature") == sig
+        and asset.get("file:checksum") == digest(target))
+    if not force and target.exists() and held:
         return "unchanged"
     bbox = [min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes), max(b[3] for b in boxes)]
     bounds = frame(bbox)
@@ -176,7 +201,7 @@ def render_footprints(event: str, target: Path, stamp: Path, force: bool) -> str
     out[:, fill] = out[:, fill] * 0.45 + color * 0.55
     out[:, edge] = color
     write_png(target, out.round().astype("uint8"))
-    stamp.write_text(json.dumps({"footprints_signature": sig, "cover": round(cover, 4)}) + "\n")
+    write_stamp(stamp, target, footprints_signature=sig, cover=round(cover, 4))
     return f"written from footprints, which cover {cover:.0%} of the frame"
 
 
@@ -196,8 +221,7 @@ def render(event: str, force: bool) -> str:
         # No current items (the event falls back to its published index), or
         # an overview from another tile set: leave the thumbnail alone.
         return "overview does not match the current items; skipped"
-    if not force and target.exists() and stamp.exists() and \
-            json.loads(stamp.read_text()).get("tiles_signature") == meta["tiles_signature"]:
+    if not force and target.exists() and stamp_holds(stamp, target, "tiles_signature", meta["tiles_signature"]):
         return "unchanged"
     bounds = frame(meta["bbox"])
     dst_transform = from_bounds(*bounds, WIDTH, HEIGHT)
@@ -212,7 +236,7 @@ def render(event: str, force: bool) -> str:
     base = basemap(bounds).astype("float32")
     out = (rgba[:3].astype("float32") * alpha + base * (1 - alpha)).round().astype("uint8")
     write_png(target, out)
-    stamp.write_text(json.dumps({"tiles_signature": meta["tiles_signature"], "cover": round(cover, 4)}) + "\n")
+    write_stamp(stamp, target, tiles_signature=meta["tiles_signature"], cover=round(cover, 4))
     return f"written, imagery covers {cover:.0%} of the frame"
 
 
