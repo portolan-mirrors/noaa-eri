@@ -6,6 +6,7 @@ anonymously. Nothing here needs credentials.
 from __future__ import annotations
 
 import os
+import subprocess
 import re
 from pathlib import Path
 from urllib.parse import quote
@@ -103,3 +104,13 @@ def probe_source(con, directory: Path = PROBE_DIR) -> str:
     glob = f"read_parquet('{directory}/*.parquet', union_by_name = true, filename = true)"
     cols = {r[0] for r in con.sql(f"describe select * from {glob}").fetchall()}
     return glob if "mask" in cols else f"(select *, null::varchar as mask from {glob})"
+
+
+def committed_clean(*paths: Path) -> bool:
+    """True when each path is in HEAD and unmodified in the working tree."""
+    for path in paths:
+        if subprocess.run(["git", "cat-file", "-e", f"HEAD:./{path.name}"], cwd=path.parent,
+                          capture_output=True).returncode:
+            return False
+    return not subprocess.run(["git", "status", "--porcelain", "--", *map(str, paths)], cwd=CATALOG,
+                              capture_output=True, text=True, check=True).stdout.strip()

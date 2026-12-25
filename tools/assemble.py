@@ -45,7 +45,7 @@ import rustac
 import docs_gen
 import overview
 import thumbnail
-from eri_common import CATALOG, EVENTS_FILE, ITEMS_DIR, OVERVIEW_DIR, WORK, event_year, flight_id
+from eri_common import CATALOG, EVENTS_FILE, committed_clean, ITEMS_DIR, OVERVIEW_DIR, WORK, event_year, flight_id
 from eri_site import (LICENSE_LINKS, PORTOLAN_SCHEMA, PROVIDERS, ROOT_TITLE, dump, nav_links,
                       public_url, write_text)
 
@@ -298,16 +298,6 @@ def item_assets_template(items: list[dict]) -> dict:
     if len(types) == 1:
         template["type"] = types.pop()
     return {"image": template}
-
-
-def committed_clean(*paths: Path) -> bool:
-    """True when each path is in HEAD and unmodified in the working tree."""
-    for path in paths:
-        if subprocess.run(["git", "cat-file", "-e", f"HEAD:./{path.name}"], cwd=path.parent,
-                          capture_output=True).returncode:
-            return False
-    return not subprocess.run(["git", "status", "--porcelain", "--", *map(str, paths)], cwd=CATALOG,
-                              capture_output=True, text=True, check=True).stdout.strip()
 
 
 def thumbnail_asset(eid: str, event_dir: Path, items: list[dict], existing: dict | None,

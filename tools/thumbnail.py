@@ -41,7 +41,7 @@ from rasterio.transform import from_bounds  # noqa: E402
 from rasterio.warp import reproject  # noqa: E402
 
 import overview  # noqa: E402
-from eri_common import CATALOG, ITEMS_DIR, OVERVIEW_DIR, WORK, id_year  # noqa: E402
+from eri_common import CATALOG, ITEMS_DIR, OVERVIEW_DIR, WORK, committed_clean, id_year  # noqa: E402
 
 BASEMAP = ("https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/"
            "World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}")
@@ -182,9 +182,11 @@ def render_footprints(event: str, target: Path, stamp: Path, force: bool) -> str
     published = CATALOG / id_year(event) / event / "collection.json"
     asset = (json.loads(published.read_text()).get("assets", {}).get("thumbnail", {})
              if published.exists() else {})
+    # The same rule as assemble.thumbnail_asset(): without a valid stamp,
+    # only the committed, unmodified image counts.
     held = stamp_holds(stamp, target, "footprints_signature", sig) or (
-        not stamp.exists() and asset.get("eri:footprints_signature") == sig
-        and asset.get("file:checksum") == digest(target))
+        asset.get("eri:footprints_signature") == sig and asset.get("file:checksum") == digest(target)
+        and committed_clean(target, published))
     if not force and target.exists() and held:
         return "unchanged"
     bbox = [min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes), max(b[3] for b in boxes)]
