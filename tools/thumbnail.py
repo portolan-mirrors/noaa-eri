@@ -152,8 +152,8 @@ def footprints(event: str) -> tuple[list, str]:
 
     rows = duckdb.sql(f"""select bbox.xmin, bbox.ymin, bbox.xmax, bbox.ymax, assets.image.href
         from '{ITEMS_DIR / f"{event}.parquet"}' order by 5""").fetchall()
-    # "v2": all four corners (v1 hashed only the south-west one).
-    sig = hashlib.sha256(("v2\0" + "\0".join(f"{r[4]} {r[0]:.6f} {r[1]:.6f} {r[2]:.6f} {r[3]:.6f}"
+    # "v3": all four corners, unrounded (repr of a float is lossless).
+    sig = hashlib.sha256(("v3\0" + "\0".join(f"{r[4]} {r[0]!r} {r[1]!r} {r[2]!r} {r[3]!r}"
                                                for r in rows)).encode()).hexdigest()
     return [r[:4] for r in rows], sig
 
@@ -179,14 +179,19 @@ def digest(path: Path) -> str | None:
 def stamp_holds(stamp: Path, target: Path, field: str, value: str) -> bool:
     """True when stamp says target was drawn from value and target is still
     the image it drew (its checksum is in the stamp)."""
-    if not stamp.exists():
+    try:
+        s = json.loads(stamp.read_text())
+    except (OSError, ValueError):
+        return False  # missing, or cut short: a cache miss
+    if not isinstance(s, dict):
         return False
-    s = json.loads(stamp.read_text())
     return s.get(field) == value and s.get("png") is not None and s.get("png") == digest(target)
 
 
 def write_stamp(stamp: Path, target: Path, **values) -> None:
-    stamp.write_text(json.dumps({**values, "png": digest(target)}) + "\n")
+    tmp = stamp.with_name(stamp.name + ".part")
+    tmp.write_text(json.dumps({**values, "png": digest(target)}) + "\n")
+    tmp.replace(stamp)
 
 
 def render_footprints(event: str, target: Path, stamp: Path, force: bool) -> str:
@@ -203,7 +208,7 @@ def render_footprints(event: str, target: Path, stamp: Path, force: bool) -> str
              if published.exists() else {})
     # The same rule as assemble.thumbnail_asset(): without a valid stamp,
     # only the committed, unmodified image counts.
-    held = stamp_holds(stamp, target, "footprints_signature", sig) or (
+    held = not force and stamp_holds(stamp, target, "footprints_signature", sig) or (
         asset.get("eri:footprints_signature") == sig and asset.get("file:checksum") == digest(target)
         and committed_clean(target, published))
     if not force and target.exists() and held:
