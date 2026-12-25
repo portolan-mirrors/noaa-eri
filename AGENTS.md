@@ -136,7 +136,9 @@ the catalog, commit, and only then upload the state, as the workflow does:
   eval "$creds"
   env -u AWS_PROFILE .venv/bin/python tools/publish_state.py --via-proxy --confirm --mark-pending
   env -u AWS_PROFILE .venv/bin/python tools/publish.py --via-proxy --confirm
-  git add catalog && git commit -m "chore(catalog): publish by hand" && git push
+  git add catalog
+  git diff --cached --quiet || git commit -m "chore(catalog): publish by hand"
+  git push
   env -u AWS_PROFILE .venv/bin/python tools/publish_state.py --via-proxy --confirm
 )
 ```

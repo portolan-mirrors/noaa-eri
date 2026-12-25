@@ -29,6 +29,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import hashlib
+import http.client
 import json
 import math
 import shutil
@@ -375,8 +376,8 @@ def previous_updated(existing: dict | None, sig: str, rel: str, published: dict 
                 if exc.code == 404:
                     return NOW
                 err = exc
-            except (urllib.error.URLError, OSError) as exc:
-                err = exc
+            except (urllib.error.URLError, OSError, ValueError, http.client.HTTPException) as exc:
+                err = exc  # unreachable, cut short or not JSON: retried
             time.sleep(5 * (attempt + 1))
         else:
             sys.exit(f"cannot read the published {rel} ({err}); retry when data.source.coop answers")

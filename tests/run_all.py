@@ -16,6 +16,7 @@ TESTS = [
     "test_tools.py",       # offline tests of the bucket tools
     "test_sync.py",        # offline tests of the sync's decisions
     "test_render.py",      # offline tests of the overview and thumbnail pixel rules
+    "test_publish_state.py",  # offline tests of the sync state upload order
     "test_items_index.py", # every collection has a matching items.parquet
     "test_links.py",
     "test_publish.py",

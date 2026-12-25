@@ -19,12 +19,11 @@ with nothing new in NOAA's bucket:
   NOAA's files, kept from a run that stopped before publishing), and
   pending, since those facts are not published yet.
 - the full upload, after the commit: the four files, listing.parquet
-  last, then pending.json set to not pending, but only if the live
-  pending.json carries this run's id. A rerun of an older run's state
-  job leaves a newer run's pending flag in place.
+  last, then pending.json set to not pending.
 
-The run id is GITHUB_RUN_ID, or for a by-hand publish the id
---mark-pending saved in work/sync/run-id.
+pending.json also holds the sequence number of the run that last wrote the
+state. A run whose number is lower (a rerun of an older run's job) uploads
+nothing, so it cannot roll back a newer run's state or pending flag.
 
 tools/sync.py writes the last two and compares the next run with all three.
 Run this only after tools/publish.py --confirm succeeded: the state must
@@ -36,12 +35,10 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import sys
-import time
 
 import publish
-from sync import OUT, PENDING, PROGRESS
+from sync import OUT, PROGRESS, SEQ_FILE
 
 
 def main() -> int:
@@ -76,48 +73,47 @@ def main() -> int:
         print("dry run. re-run with --confirm to upload.")
         return 0
     client = publish.s3_client(publish.aws_session(config), config)
-    # The listing last: sync.py diffs against it, so a run that dies midway
-    # leaves the old listing and the next run redoes the work.
     key = f"{prefix}/sync/pending.json"
-    run = run_id(create=args.mark_pending)
+    seq = run_seq(client, bucket, key)
+    live = get_json(client, bucket, key)
+    if live.get("seq", 0) > seq:
+        # A newer run already wrote the state: this one is superseded (a
+        # rerun of an older job), and must not roll the state back.
+        print(f"superseded: the live state is from run {live['seq']}, this is run {seq}; nothing uploaded")
+        return 0
     if args.mark_pending or args.progress_only:
         # Pending first: a failure after it errs towards one more rebuild.
-        events = set(previous_pending_events())
-        if OUT["events.json"].exists() and args.mark_pending:
+        # Keep the events of any live pending flag: a publish not yet
+        # committed may have added some.
+        events = set(live.get("events", [])) if live.get("pending") else set()
+        if args.mark_pending and OUT["events.json"].exists():
             events |= set(json.loads(OUT["events.json"].read_text()))
-        put_json(client, bucket, key, {"pending": True, "run": run, "events": sorted(events)})
+        put_json(client, bucket, key, {"pending": True, "seq": seq, "events": sorted(events)})
+    # The listing last: sync.py diffs against it, so a run that dies midway
+    # leaves the old listing and the next run redoes the work.
     for name in names:
         kind = "application/json" if name.endswith(".json") else "application/vnd.apache.parquet"
         client.upload_file(str(OUT[name]), bucket, f"{prefix}/sync/{name}", ExtraArgs={"ContentType": kind})
     if not (args.mark_pending or args.progress_only):
-        live = get_json(client, bucket, key)
-        if live.get("pending") and live.get("run") != run:
-            print(f"pending.json belongs to run {live.get('run')}, not {run}: left pending, so the next "
-                  "run rebuilds")
+        if get_json(client, bucket, key).get("seq", 0) > seq:
+            print("a newer run marked the state pending meanwhile: left pending, so the next run rebuilds")
         else:
-            put_json(client, bucket, key, {"pending": False, "run": run, "events": []})
+            put_json(client, bucket, key, {"pending": False, "seq": seq, "events": []})
     print("uploaded the sync state")
     return 0
 
 
-def previous_pending_events() -> list[str]:
-    """The events of the pending.json this run fetched (tools/sync.py)."""
-    path = PENDING
-    if not path.exists():
-        return []
-    doc = json.loads(path.read_text())
-    return doc.get("events", []) if doc.get("pending") else []
-
-
-def run_id(create: bool) -> str:
-    """GITHUB_RUN_ID, or the by-hand id saved in work/sync/run-id."""
-    if os.environ.get("GITHUB_RUN_ID"):
-        return os.environ["GITHUB_RUN_ID"]
-    path = PENDING.with_name("run-id")
-    if create or not path.exists():
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(f"manual-{int(time.time())}\n")
-    return path.read_text().strip()
+def run_seq(client, bucket: str, key: str) -> int:
+    """This run's sequence number: one more than the pending.json the run
+    started from. tools/sync.py writes it to work/sync/run-seq when it
+    fetches the state; a by-hand publish takes it from the live file at
+    --mark-pending and keeps it there for the later uploads."""
+    if SEQ_FILE.exists():
+        return int(SEQ_FILE.read_text())
+    seq = get_json(client, bucket, key).get("seq", 0) + 1
+    SEQ_FILE.parent.mkdir(parents=True, exist_ok=True)
+    SEQ_FILE.write_text(f"{seq}\n")
+    return seq
 
 
 def get_json(client, bucket: str, key: str) -> dict:

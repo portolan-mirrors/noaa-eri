@@ -134,6 +134,7 @@ jobs:
             work/sync/checksums.parquet
             work/sync/events.json
             work/sync/pending.json
+            work/sync/run-seq
             work/listing/objects.parquet
           if-no-files-found: warn
 

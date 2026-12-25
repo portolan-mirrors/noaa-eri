@@ -53,6 +53,9 @@ PROBE_STATE = PROBE_DIR / "shard-0-state.parquet"
 CHECKSUM_STATE = CHECKSUM_DIR / "shard-0-state.parquet"
 PREVIOUS_EVENTS = SYNC / "previous-events.json"
 PENDING = SYNC / "pending.json"
+# This run's sequence number, one more than the fetched pending.json's
+# (tools/publish_state.py refuses to upload over a newer run's state).
+SEQ_FILE = SYNC / "run-seq"
 STATE_FILES = {"listing.parquet": PREVIOUS, "probe.parquet": PROBE_STATE, "checksums.parquet": CHECKSUM_STATE,
                "events.json": PREVIOUS_EVENTS, "pending.json": PENDING}
 # What publish_state.py uploads, as written by compact_state().
@@ -214,6 +217,9 @@ def main() -> int:
     had_state = True
     for name, path in STATE_FILES.items():
         had_state &= fetch(f"{STATE_BASE}/{name}", path)
+    SYNC.mkdir(parents=True, exist_ok=True)
+    started_from = json.loads(PENDING.read_text()).get("seq", 0) if PENDING.exists() else 0
+    SEQ_FILE.write_text(f"{started_from + 1}\n")
     new = tiles(LISTING)
     report = diff(tiles(PREVIOUS), new) if PREVIOUS.exists() else {
         "added": len(new), "removed": 0, "changed": 0, "note": "no listing state in the bucket yet"}
