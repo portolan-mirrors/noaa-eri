@@ -328,7 +328,8 @@ def thumbnail_asset(eid: str, event_dir: Path, items: list[dict], existing: dict
                  "tools/thumbnail.py, or restore it with git. Nothing of this event was written.")
     asset = {
         "href": "./thumbnail.png", "type": "image/png", "title": "Thumbnail",
-        "description": ("The overview over a basemap, framed 3:2." if projected else
+        "description": ("The overview over a basemap, framed 3:2, with an orange halo around the imagery so "
+                        "that thin flight lines show." if projected else
                         "The footprints of the tiles (NOAA's approximate boxes for oblique photos) over a "
                         "basemap, framed 3:2."),
         "roles": ["thumbnail"], **file_fields(thumb)}

@@ -217,7 +217,10 @@ def collection_docs(prefix: str, title: str, meta: dict, doc: dict, items: list[
                       "inside the image read as nodata too.")
     if masks.get("internal"):
         limits.append(f"{masks['internal']:,} tiles have 3 bands and an internal mask band, which GDAL "
-                      "applies when reading; other software may show the masked collar as black.")
+                      "applies when reading; other software may show the masked collar as black. In the "
+                      "2020 tiles sampled, the mask band's own overview levels mark every pixel valid, so "
+                      "even GDAL shows the collar black in a reduced-resolution read; treat pure black as "
+                      "fill there.")
     if georef.get("transform-only"):
         zones = sorted(z for z in crs if z.startswith("EPSG:269"))
         limits.append(f"{georef['transform-only']:,} tiles carry a geotransform in UTM metres but declare no CRS "

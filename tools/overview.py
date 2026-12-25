@@ -48,7 +48,7 @@ from eri_common import CATALOG, id_year, ITEMS_DIR, OVERVIEW_DIR  # noqa: E402
 MAX_PX = 2048
 # Part of every tiles signature: bump it when a change to render_tile or
 # paste changes the pixels, so every overview is rebuilt once.
-RENDERER = "2"
+RENDERER = "3"
 
 
 def tiles_signature(tiles: list[tuple]) -> str:
@@ -118,10 +118,12 @@ def render_tile(grid, tile) -> tuple[int, int, np.ndarray] | str | None:
             time.sleep(3 * (attempt + 1))
     else:
         return f"{url}: {err}"
-    if all_valid:
+    if all_valid or _mask == "internal":
         # No alpha band, nodata or mask band: the black collar is data to
-        # GDAL, so treat pure black as fill here.
-        alpha = np.where(rgb.max(axis=0) > 0, 255, 0).astype("uint8")
+        # GDAL, so treat pure black as fill here. The same for an internal
+        # mask band: in the 2020 tiles sampled, its overview levels mark
+        # every pixel valid (only full resolution is masked).
+        alpha = np.where((rgb.max(axis=0) > 0) & (mask > 0), 255, 0).astype("uint8")
     else:
         alpha = np.where(mask > 0, 255, 0).astype("uint8")
     src = np.concatenate([rgb, alpha[None]], axis=0)

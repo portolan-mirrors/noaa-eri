@@ -10,8 +10,10 @@ is a raster, so the same framing is drawn here with rasterio instead.
 An event with no overview, because every tile is an oblique photo with no
 geotransform, gets its tiles' footprint boxes (NOAA's index) drawn instead.
 
-Gate 1 of the skill, automated: the imagery must cover at least MIN_COVER of
-the frame, or the image is not written and the script exits 2. Gate 2,
+Most events are long, thin flight lines inside a wide frame, which vanish at
+600 x 400 pixels, so the imagery is outlined with a HALO_PX orange halo.
+Gate 1 of the skill, automated: the imagery and its halo must cover at least
+MIN_COVER of the frame, or the image is not written and the script exits 2. Gate 2,
 looking at the image, stays a person's or an agent's job.
 
 Run it before tools/assemble.py, which records the image's file:size and
@@ -48,8 +50,25 @@ BASEMAP = ("https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/"
 TILE_CACHE = WORK / "basemap"
 WIDTH, HEIGHT = 600, 400
 TARGET, MARGIN = 1.5, 0.05
-MIN_COVER = 0.03
+# Below the skill's 3%: with the halo, a flight line covering 0.5% of the
+# frame reads clearly (checked by eye on Helene 2024, Irma 2017 and the
+# Arthur 2014 footprints); the gate is there to catch a blank image.
+MIN_COVER = 0.005
 FOOTPRINT_RGB = (217, 95, 2)
+HALO_PX = 4
+
+
+def dilate(mask: np.ndarray, r: int) -> np.ndarray:
+    """mask grown by r pixels (a diamond), with numpy alone."""
+    out = mask.copy()
+    for _ in range(r):
+        grown = out.copy()
+        grown[1:] |= out[:-1]
+        grown[:-1] |= out[1:]
+        grown[:, 1:] |= out[:, :-1]
+        grown[:, :-1] |= out[:, 1:]
+        out = grown
+    return out
 R = 6378137.0
 HALF = math.pi * R
 
@@ -234,14 +253,16 @@ def render(event: str, force: bool) -> str:
         reproject(rasterio.band(ds, [1, 2, 3, 4]), rgba, dst_transform=dst_transform, dst_crs="EPSG:3857",
                   resampling=Resampling.bilinear)
     alpha = rgba[3:4].astype("float32") / 255
-    cover = float((rgba[3] > 0).mean())
+    halo = dilate(rgba[3] > 0, HALO_PX)
+    cover = float(halo.mean())
     if cover < MIN_COVER:
-        return f"FAILED gate 1: imagery covers {cover:.1%} of the frame (< {MIN_COVER:.0%})"
+        return f"FAILED gate 1: imagery and its halo cover {cover:.1%} of the frame (< {MIN_COVER:.0%})"
     base = basemap(bounds).astype("float32")
+    base[:, halo] = np.array(FOOTPRINT_RGB, dtype="float32")[:, None]
     out = (rgba[:3].astype("float32") * alpha + base * (1 - alpha)).round().astype("uint8")
     write_png(target, out)
     write_stamp(stamp, target, tiles_signature=meta["tiles_signature"], cover=round(cover, 4))
-    return f"written, imagery covers {cover:.0%} of the frame"
+    return f"written, imagery and its halo cover {cover:.0%} of the frame"
 
 
 def main() -> int:
