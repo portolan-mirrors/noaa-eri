@@ -110,8 +110,21 @@ class Run:
             return exc.code if isinstance(exc.code, int) else 1
 
 
+def base_files(m: dict) -> str:
+    return m["files"]["listing.parquet"]
+
+
 def manifest(s3) -> dict:
     return json.loads(s3.objects.get(KEY, b"{}"))
+
+
+def base_of(m: dict) -> dict:
+    return {k: m.get(k) for k in ("seq", "run", "generation", "rev")}
+
+
+def listed(s3, name: str) -> bytes:
+    """The bytes of the state file the live manifest names."""
+    return s3.objects["p/sync/" + manifest(s3)["files"][name]]
 
 
 def main() -> int:
@@ -120,50 +133,66 @@ def main() -> int:
         first = Run(tmp, "a", s3, {}, 1, "ra")
         check(first("--mark-pending") != 0 and not s3.objects, "no manifest and no --init: refused")
         check(first("--mark-pending", "--init") == 0 and manifest(s3)["pending"]
-              and manifest(s3)["events"] == ["a_event"] and manifest(s3)["seq"] == 1,
-              "--mark-pending --init creates the manifest, pending, with the run's events")
+              and manifest(s3)["claim"] == "publish" and manifest(s3)["events"] == ["a_event"]
+              and manifest(s3)["seq"] == 1 and manifest(s3)["rev"] == 1,
+              "--mark-pending --init creates the manifest with a publish claim and the run's events")
         gen = manifest(s3)["generation"]
         check(first() == 0 and not manifest(s3)["pending"] and manifest(s3)["generation"] == gen
-              and s3.objects["p/sync/runs/1-ra/listing.parquet"] == b"a listing.parquet",
-              "the full upload writes the files under runs/1-ra/ and clears pending")
-        base1 = {"seq": 1, "run": "ra", "generation": gen}
+              and manifest(s3)["rev"] == 2 and listed(s3, "listing.parquet") == b"a listing.parquet"
+              and manifest(s3)["files"]["listing.parquet"].startswith("runs/1-ra-"),
+              "the full upload writes its files under runs/1-ra-<attempt>/ and clears pending")
+        paths = set(s3.objects)
+        check(first() != 0 and set(s3.objects) == paths,
+              "a second full upload has no claim left: refused, nothing written")
+        base1 = base_of(manifest(s3))
 
-        # Run b started from #1, published, and failed to commit: pending.
+        # Run b started from rev 2, claimed a publish, and failed to commit.
         b = Run(tmp, "b", s3, base1, 2, "rb")
-        check(b("--mark-pending") == 0 and manifest(s3)["seq"] == 2, "run b marks pending over the state it started from")
+        check(b("--mark-pending") == 0 and manifest(s3)["seq"] == 2, "run b claims over the state it started from")
         snapshot = dict(s3.objects)
-        # A rerun of run a's state job: superseded.
         a_again = Run(tmp, "a2", s3, {}, 1, "ra")
         check(a_again() != 0 and s3.objects == snapshot, "an older run's full upload fails and changes nothing")
         check(a_again("--progress-only") != 0 and s3.objects == snapshot,
               "an older run's progress upload fails and changes nothing")
-        # A twin that started from #1 too, with another id.
         twin = Run(tmp, "twin", s3, base1, 2, "rtwin")
         check(twin("--progress-only") != 0 and s3.objects == snapshot, "a twin run with the same number is refused")
-        # Run c started from b's pending mark and keeps b's events.
-        c = Run(tmp, "c", s3, {"seq": 2, "run": "rb", "generation": gen}, 3, "rc")
+        # A run that started from b's live claim may not write while it is live.
+        c = Run(tmp, "c", s3, base_of(manifest(s3)), 3, "rc")
+        c.mod.OUT["events.json"].unlink()
+        check(c("--progress-only") != 0 and s3.objects == snapshot,
+              "another run's live publish claim blocks a progress upload (it may still be writing)")
+        check(c("--mark-pending") != 0 and s3.objects == snapshot, "and blocks a second publish claim")
+        # Once the claim is old, c may take over; it keeps b's events.
+        m = manifest(s3)
+        m["claimed_at"] -= 7 * 3600
+        s3.objects[KEY] = json.dumps(m).encode()
+        c = Run(tmp, "c2", s3, base_of(m), 3, "rc")
         c.mod.OUT["events.json"].unlink()
         check(c("--progress-only") == 0 and manifest(s3)["events"] == ["b_event"] and manifest(s3)["pending"]
-              and manifest(s3)["files"]["listing.parquet"] == "runs/1-ra/listing.parquet"
-              and manifest(s3)["files"]["probe.parquet"] == "runs/3-rc/probe.parquet",
-              "a progress upload keeps the pending events and the other files, and points at its own probes")
+              and manifest(s3)["claim"] == "progress"
+              and manifest(s3)["files"]["listing.parquet"] == base_files(m)
+              and manifest(s3)["files"]["probe.parquet"].startswith("runs/3-rc-"),
+              "after the claim expires, a progress upload keeps the events and the other files")
+        check(c() != 0, "a progress state is no publish claim: its run cannot clear pending with a full upload")
+        # The pending state of a progress upload changes the revision, so a
+        # run that read the earlier (completed) manifest is refused.
+        stale = Run(tmp, "stale", s3, base_of(m), 4, "rs")
+        check(stale("--mark-pending") != 0, "a run whose base revision is stale is refused")
 
-        # A writer that slips in between the read and the write loses, and
-        # the files of the state it wrote stay in place.
-        d = Run(tmp, "d", s3, {"seq": 3, "run": "rc", "generation": gen}, 4, "rd")
-        racer = {"seq": 4, "run": "rx", "generation": gen, "pending": True, "events": ["x"],
-                 "files": manifest(s3)["files"]}
+        # A writer that slips in between the read and the write loses.
+        d = Run(tmp, "d", s3, base_of(manifest(s3)), 4, "rd")
+        racer = dict(manifest(s3), seq=4, run="rx", rev=manifest(s3)["rev"] + 1, events=["x"])
 
         def race():
             s3.objects[KEY] = json.dumps(racer).encode()
             s3.before_put = None
         s3.before_put = race
-        check(d("--progress-only") != 0 and manifest(s3) == racer,
+        check(d("--mark-pending") != 0 and manifest(s3) == racer,
               "a raced manifest write fails (conditional put), leaving the racer's manifest")
 
         # Deleting the manifest does not let an old job in.
         del s3.objects[KEY]
-        e = Run(tmp, "e", s3, {"seq": 4, "run": "rx", "generation": gen}, 5, "re")
+        e = Run(tmp, "e", s3, base_of(racer), 5, "re")
         before = dict(s3.objects)
         check(e("--progress-only") != 0 and s3.objects == before, "a missing manifest refuses every upload")
         old = Run(tmp, "old", s3, {}, 1, "rold")
@@ -172,13 +201,13 @@ def main() -> int:
 
     with tempfile.TemporaryDirectory() as t:
         tmp, s3 = Path(t), FakeS3()
-        s3.objects[KEY] = json.dumps({"seq": 7, "run": "r7", "generation": "g", "pending": False,
-                                      "files": {}}).encode()
+        s3.objects[KEY] = json.dumps({"seq": 7, "run": "r7", "generation": "g", "rev": 9, "pending": True,
+                                      "claim": "publish", "claimed_at": 10 ** 10, "files": {}}).encode()
         by_hand = Run(tmp, "hand", s3, None, None, None)
-        check(not by_hand.mod.SEQ_FILE.exists(), "a by-hand publish starts with no number")
-        check(by_hand("--mark-pending") == 0 and manifest(s3)["seq"] == 8
+        check(by_hand("--mark-pending") != 0, "a by-hand publish waits for a live claim")
+        check(by_hand("--mark-pending", "--take-over") == 0 and manifest(s3)["seq"] == 8
               and manifest(s3)["run"] == by_hand.mod.RUN_FILE.read_text().strip(),
-              "a by-hand publish takes the live manifest as base, the next number and an id")
+              "--take-over claims; the by-hand run takes the next number and an id")
         check(by_hand() == 0 and not manifest(s3)["pending"], "its full upload, with the same id, clears pending")
         check(by_hand("--init") != 0, "--init over an existing manifest is refused")
     if failures:

@@ -135,7 +135,7 @@ def main() -> int:
         code, ran, out, sync = scenario(Path(tmp), state_listing=TILES, state_probes=probed, state_sums=hashed)
         check(out.get("changed") == "false" and ran == ["list_bucket.py"],
               "same listing, all probed and hashed: nothing runs, changed=false")
-        check(json.loads(sync.BASE_FILE.read_text()) == {"seq": 4, "run": "r4", "generation": "g"}
+        check(json.loads(sync.BASE_FILE.read_text()) == {"seq": 4, "run": "r4", "generation": "g", "rev": None}
               and sync.SEQ_FILE.read_text().strip() == "5",
               "the run records the manifest it started from and takes the next number")
     with tempfile.TemporaryDirectory() as tmp:

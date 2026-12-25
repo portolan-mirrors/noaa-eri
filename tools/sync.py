@@ -193,7 +193,7 @@ def fetch_state() -> bool:
         else:
             path.unlink(missing_ok=True)
             had = False
-    base = {k: manifest.get(k) for k in ("seq", "run", "generation")}
+    base = {k: manifest.get(k) for k in ("seq", "run", "generation", "rev")}
     BASE_FILE.write_text(json.dumps(base) + "\n")
     SEQ_FILE.write_text(f"{(base['seq'] or 0) + 1}\n")
     RUN_FILE.write_text(f"{os.environ.get('GITHUB_RUN_ID') or 'local-' + uuid.uuid4().hex[:12]}\n")
