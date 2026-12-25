@@ -9,4 +9,4 @@ NOAA emergency response imagery whose bucket folder is filed under 2021, one col
 | [Hurricane Henri (2021)](https://browser.portolan-sdi.org/#/external/data.source.coop/portolan-mirrors/noaa-eri/2021/hurricane-henri-2021/collection.json) | 2021-08-23 to 2021-08-24 | 1,194 | [README](./hurricane-henri-2021/README.md) |
 | [Hurricane Ida (2021)](https://browser.portolan-sdi.org/#/external/data.source.coop/portolan-mirrors/noaa-eri/2021/hurricane-ida-2021/collection.json) | 2021-08-30 to 2021-09-02 | 3,953 | [README](./hurricane-ida-2021/README.md) |
 
-License: U.S. public domain. Source: NOAA National Geodetic Survey (s3://noaa-eri-pds). See the [catalog README](../README.md).
+License: U.S. public domain. Source: NOAA National Geodetic Survey (s3://noaa-eri-pds). See the [catalog README](../README.md). For agents: [AGENTS.md](AGENTS.md).

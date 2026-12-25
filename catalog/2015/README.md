@@ -9,4 +9,4 @@ NOAA emergency response imagery whose bucket folder is filed under 2015, one col
 | [2015 Illinois Tornadoes](https://browser.portolan-sdi.org/#/external/data.source.coop/portolan-mirrors/noaa-eri/2015/illinois-tornadoes-2015/collection.json) | 2015-04-11 to 2015-04-11 | 171 | [README](./illinois-tornadoes-2015/README.md) |
 | [2015 Midwest Flood](https://browser.portolan-sdi.org/#/external/data.source.coop/portolan-mirrors/noaa-eri/2015/midwest-flood-2015/collection.json) | 2016-01-03 to 2016-01-18 | 4,923 | [README](./midwest-flood-2015/README.md) |
 
-License: U.S. public domain. Source: NOAA National Geodetic Survey (s3://noaa-eri-pds). See the [catalog README](../README.md).
+License: U.S. public domain. Source: NOAA National Geodetic Survey (s3://noaa-eri-pds). See the [catalog README](../README.md). For agents: [AGENTS.md](AGENTS.md).

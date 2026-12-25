@@ -9,4 +9,4 @@ NOAA emergency response imagery whose bucket folder is filed under 2011, one col
 | [2011 Joplin Tornado](https://browser.portolan-sdi.org/#/external/data.source.coop/portolan-mirrors/noaa-eri/2011/joplin-tornado-2011/collection.json) | 2011-05-24 to 2011-05-26 | 61 | [README](./joplin-tornado-2011/README.md) |
 | [Hurricane Irene (2011)](https://browser.portolan-sdi.org/#/external/data.source.coop/portolan-mirrors/noaa-eri/2011/hurricane-irene-2011/collection.json) | 2011-08-28 to 2011-08-31 | 415 | [README](./hurricane-irene-2011/README.md) |
 
-License: U.S. public domain. Source: NOAA National Geodetic Survey (s3://noaa-eri-pds). See the [catalog README](../README.md).
+License: U.S. public domain. Source: NOAA National Geodetic Survey (s3://noaa-eri-pds). See the [catalog README](../README.md). For agents: [AGENTS.md](AGENTS.md).

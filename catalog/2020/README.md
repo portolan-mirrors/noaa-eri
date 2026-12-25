@@ -12,4 +12,4 @@ NOAA emergency response imagery whose bucket folder is filed under 2020, one col
 | [Hurricane Delta (2020)](https://browser.portolan-sdi.org/#/external/data.source.coop/portolan-mirrors/noaa-eri/2020/hurricane-delta-2020/collection.json) | 2020-10-10 to 2020-10-11 | 1,233 | [README](./hurricane-delta-2020/README.md) |
 | [Hurricane Zeta (2020)](https://browser.portolan-sdi.org/#/external/data.source.coop/portolan-mirrors/noaa-eri/2020/hurricane-zeta-2020/collection.json) | 2020-10-29 to 2020-10-30 | 1,856 | [README](./hurricane-zeta-2020/README.md) |
 
-License: U.S. public domain. Source: NOAA National Geodetic Survey (s3://noaa-eri-pds). See the [catalog README](../README.md).
+License: U.S. public domain. Source: NOAA National Geodetic Survey (s3://noaa-eri-pds). See the [catalog README](../README.md). For agents: [AGENTS.md](AGENTS.md).

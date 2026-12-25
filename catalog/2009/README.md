@@ -8,4 +8,4 @@ NOAA emergency response imagery whose bucket folder is filed under 2009, one col
 |---|---|---:|---|
 | [2009 Nor'easter](https://browser.portolan-sdi.org/#/external/data.source.coop/portolan-mirrors/noaa-eri/2009/noreaster-2009/collection.json) | 2009-11-15 to 2009-11-16 | 1,133 | [README](./noreaster-2009/README.md) |
 
-License: U.S. public domain. Source: NOAA National Geodetic Survey (s3://noaa-eri-pds). See the [catalog README](../README.md).
+License: U.S. public domain. Source: NOAA National Geodetic Survey (s3://noaa-eri-pds). See the [catalog README](../README.md). For agents: [AGENTS.md](AGENTS.md).

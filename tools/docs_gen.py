@@ -289,6 +289,7 @@ The dates are NOAA's January 1 placeholder, so they cannot pick the newest tile.
 and choose by flight (`eri:flight`) or by reading the pixels:
 
 ```sql
+INSTALL spatial; LOAD spatial;
 SELECT id, "eri:flight", assets.image.href AS url{gsd_col}
 FROM read_parquet('{url}')
 WHERE ST_Intersects(geometry, ST_Point({px}, {py}))
@@ -300,6 +301,7 @@ ORDER BY "eri:flight", id;
         recipe = f"""## Recipe: the newest tile at a point
 
 ```sql
+INSTALL spatial; LOAD spatial;
 SELECT id, "eri:flight", datetime, assets.image.href AS url{gsd_col}
 FROM read_parquet('{url}')
 WHERE ST_Intersects(geometry, ST_Point({px}, {py}))
@@ -368,6 +370,8 @@ SELECT count(*) FROM read_parquet('{url}') HAVING count(*) <> {n};
 ## Known limitations
 
 {limit_md}
+- The catalog-wide quirks (footprints are tile extents, flights overlap, CRSs differ between events)
+  are in the catalog's [AGENTS.md](../../AGENTS.md#quirks-that-produce-wrong-answers).
 
 ## License
 
@@ -380,53 +384,32 @@ The tiles are under `s3://noaa-eri-pds/{prefix}/`. {via_md} This mirror's index 
 listing and each tile's GeoTIFF header, and cross-checked against NOAA's own stac-geoparquet index
 (`{HTTPS_BASE}noaa_eri_stac.parquet`).
 """
-    # Named by reference to the year catalog, which assemble.py always
-    # rewrites, so a partial rebuild cannot leave this list stale.
-    rel_line = (f"The other collections filed under {prefix[:4]} are listed in the [year catalog](../README.md). "
-                "A pre-event collection and an event collection join on `geometry` (`ST_Intersects`) for "
-                "before-and-after comparisons where both cover a place.")
-    quirks = "\n".join(f"- {x}" for x in quirk_list) or "- None beyond the catalog-wide ones."
+    quirks = ("\n".join(f"- {x}" for x in quirk_list)
+              or "None beyond the catalog-wide ones in the catalog's [AGENTS.md](../../AGENTS.md#quirks-that-produce-wrong-answers).")
+    crs_md = "\n".join(f"- {c}: {k:,} tiles" for c, k in sorted(crs.items()))
+    flights_md = "\n".join(
+        f"- `{f}`: {s['start'] if s['start'] == s['end'] else s['start'] + ' to ' + s['end']}"
+        for f, s in sorted(fs.items()))
     agents = f"""# Agent guide: {title}
 
-Read the catalog's [AGENTS.md](../../AGENTS.md) first: it covers what is common to every event. This file
-covers what is specific to this one.
+What is specific to this event. The catalog's [AGENTS.md](../../AGENTS.md) covers the columns, join
+keys, catalog-wide quirks and how to open a tile.
 
-## Where to query
+Index: `{url}` (NOAA folder `s3://noaa-eri-pds/{prefix}/`).
 
-- Index: `{url}`. One row per tile. Filter on `"eri:flight"`, `datetime` or `geometry`, then read
-  `assets.image.href`.
-- Each tile is one GeoTIFF in NOAA's bucket; open it with GDAL over HTTPS (`/vsicurl/`) or S3 without
-  credentials (`s3://noaa-eri-pds/...`, us-east-1).
+## Flights (`"eri:flight"`) and their dates
 
-## Join keys
+{flights_md}
 
-- `id` is unique within this collection only. Use (`collection`, `id`) across events.
-- `"eri:flight"` is NOAA's flight folder and the id source of the flight subcatalogs
-  (lowercased, `_` to `-`).
-- `assets.image.href` minus `{HTTPS_BASE}`, percent-decoded once, is the object key in
-  `s3://noaa-eri-pds`. `"eri:etag"` is the key's ETag in the bucket listing.
+## Pixel CRS of the tiles
 
-## Coordinate reference systems here
-
-{chr(10).join(f'- {c}: {k:,} tiles' for c, k in sorted(crs.items()))}
-
-Footprints and bboxes in the index are always WGS 84. A tile's pixels are in the CRS above; reproject before
-mixing tiles of different CRSs.
+{crs_md}
 
 ## Quirks of this event
 
 {quirks}
 
 {recipe}
-
-## Related collections
-
-{rel_line}
-
-## Provenance
-
-Listing of `s3://noaa-eri-pds/{prefix}/`, GeoTIFF headers read with GDAL, and dates from NOAA's index
-(`eri:date_source`). The `updated` field of collection.json is the last time this event's items changed.
 """
     return readme, agents
 
@@ -445,7 +428,8 @@ def year_docs(year: str, colls: list[dict]) -> tuple[str, str]:
               "folder. The dates are the first and last tile dates of each index; a pre-event collection "
               "dated January 1 carries NOAA's placeholder date, as its README says.\n\n"
               + "\n".join(rows) + "\n\nLicense: U.S. public domain. Source: NOAA National Geodetic Survey "
-              "(s3://noaa-eri-pds). See the [catalog README](../README.md).\n")
+              "(s3://noaa-eri-pds). See the [catalog README](../README.md). For agents: "
+              "[AGENTS.md](AGENTS.md).\n")
     agents = (f"# Agent guide: {year}\n\nA grouping catalog. Read the catalog's [AGENTS.md](../AGENTS.md) and the "
               "collection's own AGENTS.md. Collections here: "
               + ", ".join(f"`{c['id']}`" for c in colls) + ".\n")

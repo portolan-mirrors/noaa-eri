@@ -13,4 +13,4 @@ NOAA emergency response imagery whose bucket folder is filed under 2025, one col
 | [Hurricane Erin (2025)](https://browser.portolan-sdi.org/#/external/data.source.coop/portolan-mirrors/noaa-eri/2025/hurricane-erin-2025/collection.json) | 2025-08-22 to 2025-08-23 | 1,125 | [README](./hurricane-erin-2025/README.md) |
 | [Hurricane Melissa (2025)](https://browser.portolan-sdi.org/#/external/data.source.coop/portolan-mirrors/noaa-eri/2025/hurricane-melissa-2025/collection.json) | 2025-10-31 to 2025-11-06 | 3,344 | [README](./hurricane-melissa-2025/README.md) |
 
-License: U.S. public domain. Source: NOAA National Geodetic Survey (s3://noaa-eri-pds). See the [catalog README](../README.md).
+License: U.S. public domain. Source: NOAA National Geodetic Survey (s3://noaa-eri-pds). See the [catalog README](../README.md). For agents: [AGENTS.md](AGENTS.md).

@@ -11,4 +11,4 @@ NOAA emergency response imagery whose bucket folder is filed under 2023, one col
 | [Hurricane Idalia (2023)](https://browser.portolan-sdi.org/#/external/data.source.coop/portolan-mirrors/noaa-eri/2023/hurricane-idalia-2023/collection.json) | 2023-08-31 to 2023-09-02 | 3,876 | [README](./hurricane-idalia-2023/README.md) |
 | [Hurricane Lee (2023)](https://browser.portolan-sdi.org/#/external/data.source.coop/portolan-mirrors/noaa-eri/2023/hurricane-lee-2023/collection.json) | 2023-09-17 to 2023-09-17 | 3,744 | [README](./hurricane-lee-2023/README.md) |
 
-License: U.S. public domain. Source: NOAA National Geodetic Survey (s3://noaa-eri-pds). See the [catalog README](../README.md).
+License: U.S. public domain. Source: NOAA National Geodetic Survey (s3://noaa-eri-pds). See the [catalog README](../README.md). For agents: [AGENTS.md](AGENTS.md).

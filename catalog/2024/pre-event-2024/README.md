@@ -60,6 +60,8 @@ WHERE NOT "eri:cog";
 ## Known limitations
 
 
+- The catalog-wide quirks (footprints are tile extents, flights overlap, CRSs differ between events)
+  are in the catalog's [AGENTS.md](../../AGENTS.md#quirks-that-produce-wrong-answers).
 
 ## License
 

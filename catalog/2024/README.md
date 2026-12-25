@@ -12,4 +12,4 @@ NOAA emergency response imagery whose bucket folder is filed under 2024, one col
 | [Hurricane Helene (2024)](https://browser.portolan-sdi.org/#/external/data.source.coop/portolan-mirrors/noaa-eri/2024/hurricane-helene-2024/collection.json) | 2024-09-27 to 2024-10-08 | 9,576 | [README](./hurricane-helene-2024/README.md) |
 | [Hurricane Milton (2024)](https://browser.portolan-sdi.org/#/external/data.source.coop/portolan-mirrors/noaa-eri/2024/hurricane-milton-2024/collection.json) | 2024-10-11 to 2024-10-14 | 5,954 | [README](./hurricane-milton-2024/README.md) |
 
-License: U.S. public domain. Source: NOAA National Geodetic Survey (s3://noaa-eri-pds). See the [catalog README](../README.md).
+License: U.S. public domain. Source: NOAA National Geodetic Survey (s3://noaa-eri-pds). See the [catalog README](../README.md). For agents: [AGENTS.md](AGENTS.md).

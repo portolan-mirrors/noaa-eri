@@ -65,6 +65,8 @@ WHERE NOT "eri:cog";
 - 1,856 tiles use lossy JPEG compression inside the GeoTIFF.
 - 1,856 tiles have 3 bands and an internal mask band, which GDAL applies when reading; other software may show the masked collar as black. In the 2020 tiles sampled, the mask band's own overview levels mark every pixel valid, so even GDAL shows the collar black in a reduced-resolution read; treat pure black as fill there.
 - NOAA's viewer page states: "The data provided on this site is for informational and planning purposes only. Absolutely no accuracy or completeness guarantee is implied or intended."
+- The catalog-wide quirks (footprints are tile extents, flights overlap, CRSs differ between events)
+  are in the catalog's [AGENTS.md](../../AGENTS.md#quirks-that-produce-wrong-answers).
 
 ## License
 

@@ -1,29 +1,26 @@
 # Agent guide: 2015 Midwest Flood
 
-Read the catalog's [AGENTS.md](../../AGENTS.md) first: it covers what is common to every event. This file
-covers what is specific to this one.
+What is specific to this event. The catalog's [AGENTS.md](../../AGENTS.md) covers the columns, join
+keys, catalog-wide quirks and how to open a tile.
 
-## Where to query
+Index: `https://data.source.coop/portolan-mirrors/noaa-eri/2015/midwest-flood-2015/items.parquet` (NOAA folder `s3://noaa-eri-pds/2015_Midwest_Flood/`).
 
-- Index: `https://data.source.coop/portolan-mirrors/noaa-eri/2015/midwest-flood-2015/items.parquet`. One row per tile. Filter on `"eri:flight"`, `datetime` or `geometry`, then read
-  `assets.image.href`.
-- Each tile is one GeoTIFF in NOAA's bucket; open it with GDAL over HTTPS (`/vsicurl/`) or S3 without
-  credentials (`s3://noaa-eri-pds/...`, us-east-1).
+## Flights (`"eri:flight"`) and their dates
 
-## Join keys
+- `20160103aRGB_NADIR_JpegTiles_GCS_NAD83`: 2016-01-03
+- `20160103bRGB_NADIR_JpegTiles_GCS_NAD83`: 2016-01-03
+- `20160104aRGB_NADIR_JpegTiles_GCS_NAD83`: 2016-01-04
+- `20160104bRGB_NADIR_JpegTiles_GCS_NAD83`: 2016-01-04
+- `20160113aRGB_NADIR_JpegTiles_GCS_NAD83`: 2016-01-13
+- `20160115aRGB_NADIR_JpegTiles_GCS_NAD83`: 2016-01-15
+- `20160116aRGB_NADIR_JpegTiles_GCS_NAD83`: 2016-01-16
+- `20160116bRGB_NADIR_JpegTiles_GCS_NAD83`: 2016-01-16
+- `20160117aRGB_NADIR_JpegTiles_GCS_NAD83`: 2016-01-17
+- `20160118aRGB_NADIR_JpegTiles_GCS_NAD83`: 2016-01-18
 
-- `id` is unique within this collection only. Use (`collection`, `id`) across events.
-- `"eri:flight"` is NOAA's flight folder and the id source of the flight subcatalogs
-  (lowercased, `_` to `-`).
-- `assets.image.href` minus `https://noaa-eri-pds.s3.amazonaws.com/`, percent-decoded once, is the object key in
-  `s3://noaa-eri-pds`. `"eri:etag"` is the key's ETag in the bucket listing.
-
-## Coordinate reference systems here
+## Pixel CRS of the tiles
 
 - EPSG:4269: 4,923 tiles
-
-Footprints and bboxes in the index are always WGS 84. A tile's pixels are in the CRS above; reproject before
-mixing tiles of different CRSs.
 
 ## Quirks of this event
 
@@ -33,17 +30,9 @@ mixing tiles of different CRSs.
 ## Recipe: the newest tile at a point
 
 ```sql
+INSTALL spatial; LOAD spatial;
 SELECT id, "eri:flight", datetime, assets.image.href AS url, gsd
 FROM read_parquet('https://data.source.coop/portolan-mirrors/noaa-eri/2015/midwest-flood-2015/items.parquet')
 WHERE ST_Intersects(geometry, ST_Point(-91.2625, 34.6875))
 ORDER BY datetime DESC LIMIT 1;
 ```
-
-## Related collections
-
-The other collections filed under 2015 are listed in the [year catalog](../README.md). A pre-event collection and an event collection join on `geometry` (`ST_Intersects`) for before-and-after comparisons where both cover a place.
-
-## Provenance
-
-Listing of `s3://noaa-eri-pds/2015_Midwest_Flood/`, GeoTIFF headers read with GDAL, and dates from NOAA's index
-(`eri:date_source`). The `updated` field of collection.json is the last time this event's items changed.

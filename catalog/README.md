@@ -88,7 +88,7 @@ cloud-optimized GeoTIFF validator accepts.
 - Used for: seeing damage at the scale of single buildings after a disaster, and comparing it with
   earlier imagery of the same place. AWS describes uses after recent storms in
   [Open data helps recovery in the aftermath of devastating weather events](https://aws.amazon.com/blogs/publicsector/open-data-helps-recovery-aftermath-devastating-weather-events/),
-  which the AWS registry entry lists under "Data at work".
+  which the AWS registry entry lists under "Usage Examples".
 - Not suited to: survey-grade measurement. NOAA's viewer pages state: "The data provided on this site is
   for informational and planning purposes only. Absolutely no accuracy or completeness guarantee is
   implied or intended." NOAA publishes no positional accuracy figure for these tiles.

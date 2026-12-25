@@ -1,29 +1,31 @@
 # Agent guide: Hurricane Florence (2018)
 
-Read the catalog's [AGENTS.md](../../AGENTS.md) first: it covers what is common to every event. This file
-covers what is specific to this one.
+What is specific to this event. The catalog's [AGENTS.md](../../AGENTS.md) covers the columns, join
+keys, catalog-wide quirks and how to open a tile.
 
-## Where to query
+Index: `https://data.source.coop/portolan-mirrors/noaa-eri/2018/hurricane-florence-2018/items.parquet` (NOAA folder `s3://noaa-eri-pds/2018_Hurricane_Florence/`).
 
-- Index: `https://data.source.coop/portolan-mirrors/noaa-eri/2018/hurricane-florence-2018/items.parquet`. One row per tile. Filter on `"eri:flight"`, `datetime` or `geometry`, then read
-  `assets.image.href`.
-- Each tile is one GeoTIFF in NOAA's bucket; open it with GDAL over HTTPS (`/vsicurl/`) or S3 without
-  credentials (`s3://noaa-eri-pds/...`, us-east-1).
+## Flights (`"eri:flight"`) and their dates
 
-## Join keys
+- `20180915a_RGB`: 2018-09-15
+- `20180916a_RGB`: 2018-09-16
+- `20180916b_RGB`: 2018-09-16
+- `20180917a_RGB`: 2018-09-17
+- `20180918a_RGB`: 2018-09-18
+- `20180919a_RGB`: 2018-09-19
+- `20180919b_RGB`: 2018-09-19
+- `20180919c_RGB`: 2018-09-19
+- `20180920a_RGB`: 2018-09-20
+- `20180920b_RGB`: 2018-09-20
+- `20180920c_RGB`: 2018-09-20
+- `20180921a_RGB`: 2018-09-21
+- `20180921b_RGB`: 2018-09-21
+- `20180922a_RGB`: 2018-09-22
+- `20180922b_RGB`: 2018-09-22
 
-- `id` is unique within this collection only. Use (`collection`, `id`) across events.
-- `"eri:flight"` is NOAA's flight folder and the id source of the flight subcatalogs
-  (lowercased, `_` to `-`).
-- `assets.image.href` minus `https://noaa-eri-pds.s3.amazonaws.com/`, percent-decoded once, is the object key in
-  `s3://noaa-eri-pds`. `"eri:etag"` is the key's ETag in the bucket listing.
-
-## Coordinate reference systems here
+## Pixel CRS of the tiles
 
 - EPSG:4326: 2,663 tiles
-
-Footprints and bboxes in the index are always WGS 84. A tile's pixels are in the CRS above; reproject before
-mixing tiles of different CRSs.
 
 ## Quirks of this event
 
@@ -33,17 +35,9 @@ mixing tiles of different CRSs.
 ## Recipe: the newest tile at a point
 
 ```sql
+INSTALL spatial; LOAD spatial;
 SELECT id, "eri:flight", datetime, assets.image.href AS url, gsd
 FROM read_parquet('https://data.source.coop/portolan-mirrors/noaa-eri/2018/hurricane-florence-2018/items.parquet')
 WHERE ST_Intersects(geometry, ST_Point(-75.4875, 35.7125))
 ORDER BY datetime DESC LIMIT 1;
 ```
-
-## Related collections
-
-The other collections filed under 2018 are listed in the [year catalog](../README.md). A pre-event collection and an event collection join on `geometry` (`ST_Intersects`) for before-and-after comparisons where both cover a place.
-
-## Provenance
-
-Listing of `s3://noaa-eri-pds/2018_Hurricane_Florence/`, GeoTIFF headers read with GDAL, and dates from NOAA's index
-(`eri:date_source`). The `updated` field of collection.json is the last time this event's items changed.

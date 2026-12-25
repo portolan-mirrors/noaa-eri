@@ -102,6 +102,8 @@ matter:
   `datetime` and pick.
 - CRSs differ between events: WGS 84 (EPSG:4326) for recent events, NAD83 (EPSG:4269) for some older
   ones, and UTM metres with no declared CRS for others. Read `proj:code` and `eri:crs_inferred`.
+  Footprints and bboxes in the indexes are always WGS 84; reproject before mixing pixels of tiles in
+  different CRSs.
 - NOAA's bucket holds more than the tiles: raw camera frames (`raw/`), orthorectified frames
   (`ortho-cogs/`), per-flight mosaics, tar archives and tile indexes. This catalog indexes the tiles
   only. The 2005 Hurricane Wilma folder is left out: its 1,440 GeoTIFFs carry no georeferencing and
@@ -112,4 +114,4 @@ matter:
 
 Built by `tools/` in <https://github.com/portolan-mirrors/noaa-eri> from the bucket listing, each tile's
 GeoTIFF header (read with GDAL) and NOAA's index. Checksums are sha256 of each tile's bytes, computed by
-streaming the tile once. Report errors at <https://github.com/portolan-mirrors/noaa-eri/issues>.
+streaming the tile once. A collection's `updated` is the last time its items changed. Report errors at <https://github.com/portolan-mirrors/noaa-eri/issues>.

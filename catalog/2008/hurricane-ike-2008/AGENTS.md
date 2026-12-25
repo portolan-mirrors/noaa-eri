@@ -1,29 +1,37 @@
 # Agent guide: Hurricane Ike (2008)
 
-Read the catalog's [AGENTS.md](../../AGENTS.md) first: it covers what is common to every event. This file
-covers what is specific to this one.
+What is specific to this event. The catalog's [AGENTS.md](../../AGENTS.md) covers the columns, join
+keys, catalog-wide quirks and how to open a tile.
 
-## Where to query
+Index: `https://data.source.coop/portolan-mirrors/noaa-eri/2008/hurricane-ike-2008/items.parquet` (NOAA folder `s3://noaa-eri-pds/2008_Hurricane_Ike/`).
 
-- Index: `https://data.source.coop/portolan-mirrors/noaa-eri/2008/hurricane-ike-2008/items.parquet`. One row per tile. Filter on `"eri:flight"`, `datetime` or `geometry`, then read
-  `assets.image.href`.
-- Each tile is one GeoTIFF in NOAA's bucket; open it with GDAL over HTTPS (`/vsicurl/`) or S3 without
-  credentials (`s3://noaa-eri-pds/...`, us-east-1).
+## Flights (`"eri:flight"`) and their dates
 
-## Join keys
+- `IKEC25880206_1_1`: 2008-09-14
+- `IKEC25880206_1_2`: 2008-09-14 to 2008-09-15
+- `IKEC25880206_1_3`: 2008-09-14
+- `IKEC25953620_2_1`: 2008-09-15
+- `IKEC25953620_2_2`: 2008-09-15
+- `IKEC25953620_2_3`: 2008-09-15
+- `IKEC25953620_2_4`: 2008-09-15
+- `IKEC25971222_3_1`: 2008-09-15
+- `IKEC25971222_3_2`: 2008-09-15
+- `IKEC25971222_3_3`: 2008-09-15
+- `IKEC25971222_3_4`: 2008-09-15
+- `IKEC26059012_4_1`: 2008-09-16
+- `IKEC26059012_4_2`: 2008-09-16
+- `IKEC26078816_5_1`: 2008-09-16 to 2008-09-17
+- `IKEC26078816_5_2`: 2008-09-16
+- `IKEC26158689_6_1`: 2008-09-17
+- `IKEC26158689_6_2`: 2008-09-17
+- `IKEC26176304_8_1`: 2008-09-17
+- `IKEC26176304_8_2`: 2008-09-17
+- `IKEC26176304_8_3`: 2008-09-17
+- `IKEC26184373_7_1`: 2008-09-17
 
-- `id` is unique within this collection only. Use (`collection`, `id`) across events.
-- `"eri:flight"` is NOAA's flight folder and the id source of the flight subcatalogs
-  (lowercased, `_` to `-`).
-- `assets.image.href` minus `https://noaa-eri-pds.s3.amazonaws.com/`, percent-decoded once, is the object key in
-  `s3://noaa-eri-pds`. `"eri:etag"` is the key's ETag in the bucket listing.
-
-## Coordinate reference systems here
+## Pixel CRS of the tiles
 
 - EPSG:26915: 2,773 tiles
-
-Footprints and bboxes in the index are always WGS 84. A tile's pixels are in the CRS above; reproject before
-mixing tiles of different CRSs.
 
 ## Quirks of this event
 
@@ -34,17 +42,9 @@ mixing tiles of different CRSs.
 ## Recipe: the newest tile at a point
 
 ```sql
+INSTALL spatial; LOAD spatial;
 SELECT id, "eri:flight", datetime, assets.image.href AS url, gsd
 FROM read_parquet('https://data.source.coop/portolan-mirrors/noaa-eri/2008/hurricane-ike-2008/items.parquet')
 WHERE ST_Intersects(geometry, ST_Point(-96.22, 28.4915))
 ORDER BY datetime DESC LIMIT 1;
 ```
-
-## Related collections
-
-The other collections filed under 2008 are listed in the [year catalog](../README.md). A pre-event collection and an event collection join on `geometry` (`ST_Intersects`) for before-and-after comparisons where both cover a place.
-
-## Provenance
-
-Listing of `s3://noaa-eri-pds/2008_Hurricane_Ike/`, GeoTIFF headers read with GDAL, and dates from NOAA's index
-(`eri:date_source`). The `updated` field of collection.json is the last time this event's items changed.

@@ -73,6 +73,8 @@ WHERE NOT "eri:cog";
 - 3,754 tiles use lossy JPEG compression inside the GeoTIFF.
 - 3,754 tiles declare nodata 0. GDAL masks them by that value and ignores any alpha band, so true black pixels inside the image read as nodata too.
 - NOAA's viewer page states: "The data provided on this site is for informational and planning purposes only. Absolutely no accuracy or completeness guarantee is implied or intended."
+- The catalog-wide quirks (footprints are tile extents, flights overlap, CRSs differ between events)
+  are in the catalog's [AGENTS.md](../../AGENTS.md#quirks-that-produce-wrong-answers).
 
 ## License
 

@@ -64,6 +64,8 @@ WHERE NOT "eri:cog";
 - 1,133 tiles use lossy JPEG compression inside the GeoTIFF.
 - 1,133 tiles have no mask: no alpha band, no nodata value and no mask band. Black pixels around the imaged area read as data. This mirror's overview treats pure black as transparent in these tiles.
 - 1,133 tiles carry a geotransform in UTM metres but declare no CRS (`proj:code` null). The UTM zone that places each tile on NOAA's footprint is in `eri:crs_inferred` (EPSG:26918, NAD83). Assign it before use, e.g. `gdal_translate -a_srs EPSG:<code>`. The footprints come from NOAA's index.
+- The catalog-wide quirks (footprints are tile extents, flights overlap, CRSs differ between events)
+  are in the catalog's [AGENTS.md](../../AGENTS.md#quirks-that-produce-wrong-answers).
 
 ## License
 

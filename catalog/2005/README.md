@@ -8,4 +8,4 @@ NOAA emergency response imagery whose bucket folder is filed under 2005, one col
 |---|---|---:|---|
 | [Hurricane Katrina (2005)](https://browser.portolan-sdi.org/#/external/data.source.coop/portolan-mirrors/noaa-eri/2005/hurricane-katrina-2005/collection.json) | 2005-08-30 to 2005-09-08 | 1,990 | [README](./hurricane-katrina-2005/README.md) |
 
-License: U.S. public domain. Source: NOAA National Geodetic Survey (s3://noaa-eri-pds). See the [catalog README](../README.md).
+License: U.S. public domain. Source: NOAA National Geodetic Survey (s3://noaa-eri-pds). See the [catalog README](../README.md). For agents: [AGENTS.md](AGENTS.md).

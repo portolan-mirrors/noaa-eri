@@ -10,4 +10,4 @@ NOAA emergency response imagery whose bucket folder is filed under 2018, one col
 | [Hurricane Florence (2018)](https://browser.portolan-sdi.org/#/external/data.source.coop/portolan-mirrors/noaa-eri/2018/hurricane-florence-2018/collection.json) | 2018-09-15 to 2018-09-22 | 2,663 | [README](./hurricane-florence-2018/README.md) |
 | [Hurricane Michael (2018)](https://browser.portolan-sdi.org/#/external/data.source.coop/portolan-mirrors/noaa-eri/2018/hurricane-michael-2018/collection.json) | 2018-10-11 to 2018-10-14 | 2,685 | [README](./hurricane-michael-2018/README.md) |
 
-License: U.S. public domain. Source: NOAA National Geodetic Survey (s3://noaa-eri-pds). See the [catalog README](../README.md).
+License: U.S. public domain. Source: NOAA National Geodetic Survey (s3://noaa-eri-pds). See the [catalog README](../README.md). For agents: [AGENTS.md](AGENTS.md).

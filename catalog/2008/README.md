@@ -9,4 +9,4 @@ NOAA emergency response imagery whose bucket folder is filed under 2008, one col
 | [Hurricane Gustav (2008)](https://browser.portolan-sdi.org/#/external/data.source.coop/portolan-mirrors/noaa-eri/2008/hurricane-gustav-2008/collection.json) | 2008-09-03 to 2008-09-07 | 882 | [README](./hurricane-gustav-2008/README.md) |
 | [Hurricane Ike (2008)](https://browser.portolan-sdi.org/#/external/data.source.coop/portolan-mirrors/noaa-eri/2008/hurricane-ike-2008/collection.json) | 2008-09-14 to 2008-09-17 | 2,773 | [README](./hurricane-ike-2008/README.md) |
 
-License: U.S. public domain. Source: NOAA National Geodetic Survey (s3://noaa-eri-pds). See the [catalog README](../README.md).
+License: U.S. public domain. Source: NOAA National Geodetic Survey (s3://noaa-eri-pds). See the [catalog README](../README.md). For agents: [AGENTS.md](AGENTS.md).

@@ -1,48 +1,47 @@
 # Agent guide: Hurricane Helene (2024)
 
-Read the catalog's [AGENTS.md](../../AGENTS.md) first: it covers what is common to every event. This file
-covers what is specific to this one.
+What is specific to this event. The catalog's [AGENTS.md](../../AGENTS.md) covers the columns, join
+keys, catalog-wide quirks and how to open a tile.
 
-## Where to query
+Index: `https://data.source.coop/portolan-mirrors/noaa-eri/2024/hurricane-helene-2024/items.parquet` (NOAA folder `s3://noaa-eri-pds/2024_Hurricane_Helene/`).
 
-- Index: `https://data.source.coop/portolan-mirrors/noaa-eri/2024/hurricane-helene-2024/items.parquet`. One row per tile. Filter on `"eri:flight"`, `datetime` or `geometry`, then read
-  `assets.image.href`.
-- Each tile is one GeoTIFF in NOAA's bucket; open it with GDAL over HTTPS (`/vsicurl/`) or S3 without
-  credentials (`s3://noaa-eri-pds/...`, us-east-1).
+## Flights (`"eri:flight"`) and their dates
 
-## Join keys
+- `20240927a_RGB`: 2024-09-27
+- `20240927b_RGB`: 2024-09-27
+- `20240928a_RGB`: 2024-09-28
+- `20240928b_RGB`: 2024-09-28
+- `20240929a_RGB`: 2024-09-29
+- `20240929b_RGB`: 2024-09-29
+- `20240930a_RGB`: 2024-09-30
+- `20240930b_RGB`: 2024-09-30
+- `20240930c_RGB`: 2024-09-30
+- `20241001a_RGB`: 2024-10-01
+- `20241001b_RGB`: 2024-10-01
+- `20241002a_RGB`: 2024-10-02
+- `20241002b_RGB`: 2024-10-02
+- `20241002c_RGB`: 2024-10-02
+- `20241005a_RGB`: 2024-10-05
+- `20241005b_RGB`: 2024-10-05
+- `20241006a_RGB`: 2024-10-06
+- `20241006b_RGB`: 2024-10-06
+- `20241007a_RGB`: 2024-10-07
+- `20241008a_RGB`: 2024-10-08
 
-- `id` is unique within this collection only. Use (`collection`, `id`) across events.
-- `"eri:flight"` is NOAA's flight folder and the id source of the flight subcatalogs
-  (lowercased, `_` to `-`).
-- `assets.image.href` minus `https://noaa-eri-pds.s3.amazonaws.com/`, percent-decoded once, is the object key in
-  `s3://noaa-eri-pds`. `"eri:etag"` is the key's ETag in the bucket listing.
-
-## Coordinate reference systems here
+## Pixel CRS of the tiles
 
 - EPSG:4326: 9,576 tiles
 
-Footprints and bboxes in the index are always WGS 84. A tile's pixels are in the CRS above; reproject before
-mixing tiles of different CRSs.
-
 ## Quirks of this event
 
-- None beyond the catalog-wide ones.
+None beyond the catalog-wide ones in the catalog's [AGENTS.md](../../AGENTS.md#quirks-that-produce-wrong-answers).
 
 ## Recipe: the newest tile at a point
 
 ```sql
+INSTALL spatial; LOAD spatial;
 SELECT id, "eri:flight", datetime, assets.image.href AS url, gsd
 FROM read_parquet('https://data.source.coop/portolan-mirrors/noaa-eri/2024/hurricane-helene-2024/items.parquet')
 WHERE ST_Intersects(geometry, ST_Point(-85.0187, 29.5938))
 ORDER BY datetime DESC LIMIT 1;
 ```
-
-## Related collections
-
-The other collections filed under 2024 are listed in the [year catalog](../README.md). A pre-event collection and an event collection join on `geometry` (`ST_Intersects`) for before-and-after comparisons where both cover a place.
-
-## Provenance
-
-Listing of `s3://noaa-eri-pds/2024_Hurricane_Helene/`, GeoTIFF headers read with GDAL, and dates from NOAA's index
-(`eri:date_source`). The `updated` field of collection.json is the last time this event's items changed.

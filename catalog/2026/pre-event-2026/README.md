@@ -65,6 +65,8 @@ WHERE NOT "eri:cog";
 ## Known limitations
 
 - Every tile is dated January 1. That is NOAA's placeholder date for this baseline collection, not an acquisition date.
+- The catalog-wide quirks (footprints are tile extents, flights overlap, CRSs differ between events)
+  are in the catalog's [AGENTS.md](../../AGENTS.md#quirks-that-produce-wrong-answers).
 
 ## License
 

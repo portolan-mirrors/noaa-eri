@@ -11,4 +11,4 @@ NOAA emergency response imagery whose bucket folder is filed under 2017, one col
 | [Hurricane Maria (2017)](https://browser.portolan-sdi.org/#/external/data.source.coop/portolan-mirrors/noaa-eri/2017/hurricane-maria-2017/collection.json) | 2017-09-22 to 2017-09-26 | 590 | [README](./hurricane-maria-2017/README.md) |
 | [Hurricane Nate (2017)](https://browser.portolan-sdi.org/#/external/data.source.coop/portolan-mirrors/noaa-eri/2017/hurricane-nate-2017/collection.json) | 2017-10-10 to 2017-10-10 | 276 | [README](./hurricane-nate-2017/README.md) |
 
-License: U.S. public domain. Source: NOAA National Geodetic Survey (s3://noaa-eri-pds). See the [catalog README](../README.md).
+License: U.S. public domain. Source: NOAA National Geodetic Survey (s3://noaa-eri-pds). See the [catalog README](../README.md). For agents: [AGENTS.md](AGENTS.md).

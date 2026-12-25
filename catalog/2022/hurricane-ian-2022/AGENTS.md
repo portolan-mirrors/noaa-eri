@@ -1,48 +1,40 @@
 # Agent guide: Hurricane Ian (2022)
 
-Read the catalog's [AGENTS.md](../../AGENTS.md) first: it covers what is common to every event. This file
-covers what is specific to this one.
+What is specific to this event. The catalog's [AGENTS.md](../../AGENTS.md) covers the columns, join
+keys, catalog-wide quirks and how to open a tile.
 
-## Where to query
+Index: `https://data.source.coop/portolan-mirrors/noaa-eri/2022/hurricane-ian-2022/items.parquet` (NOAA folder `s3://noaa-eri-pds/2022_Hurricane_Ian/`).
 
-- Index: `https://data.source.coop/portolan-mirrors/noaa-eri/2022/hurricane-ian-2022/items.parquet`. One row per tile. Filter on `"eri:flight"`, `datetime` or `geometry`, then read
-  `assets.image.href`.
-- Each tile is one GeoTIFF in NOAA's bucket; open it with GDAL over HTTPS (`/vsicurl/`) or S3 without
-  credentials (`s3://noaa-eri-pds/...`, us-east-1).
+## Flights (`"eri:flight"`) and their dates
 
-## Join keys
+- `20220929a_RGB`: 2022-09-29
+- `20220930a_RGB`: 2022-09-30
+- `20220930b_RGB`: 2022-09-30
+- `20220930c_RGB`: 2022-09-30
+- `20220930d_RGB`: 2022-09-30
+- `20221001a_RGB`: 2022-10-01
+- `20221001b_RGB`: 2022-10-01
+- `20221001c_RGB`: 2022-10-01
+- `20221002a_RGB`: 2022-10-02
+- `20221002b_RGB`: 2022-10-02
+- `20221002c_RGB`: 2022-10-02
+- `20221002d_RGB`: 2022-10-02
+- `20221003a_RGB`: 2022-10-03
 
-- `id` is unique within this collection only. Use (`collection`, `id`) across events.
-- `"eri:flight"` is NOAA's flight folder and the id source of the flight subcatalogs
-  (lowercased, `_` to `-`).
-- `assets.image.href` minus `https://noaa-eri-pds.s3.amazonaws.com/`, percent-decoded once, is the object key in
-  `s3://noaa-eri-pds`. `"eri:etag"` is the key's ETag in the bucket listing.
-
-## Coordinate reference systems here
+## Pixel CRS of the tiles
 
 - EPSG:4326: 13,737 tiles
 
-Footprints and bboxes in the index are always WGS 84. A tile's pixels are in the CRS above; reproject before
-mixing tiles of different CRSs.
-
 ## Quirks of this event
 
-- None beyond the catalog-wide ones.
+None beyond the catalog-wide ones in the catalog's [AGENTS.md](../../AGENTS.md#quirks-that-produce-wrong-answers).
 
 ## Recipe: the newest tile at a point
 
 ```sql
+INSTALL spatial; LOAD spatial;
 SELECT id, "eri:flight", datetime, assets.image.href AS url, gsd
 FROM read_parquet('https://data.source.coop/portolan-mirrors/noaa-eri/2022/hurricane-ian-2022/items.parquet')
 WHERE ST_Intersects(geometry, ST_Point(-81.7938, 26.6812))
 ORDER BY datetime DESC LIMIT 1;
 ```
-
-## Related collections
-
-The other collections filed under 2022 are listed in the [year catalog](../README.md). A pre-event collection and an event collection join on `geometry` (`ST_Intersects`) for before-and-after comparisons where both cover a place.
-
-## Provenance
-
-Listing of `s3://noaa-eri-pds/2022_Hurricane_Ian/`, GeoTIFF headers read with GDAL, and dates from NOAA's index
-(`eri:date_source`). The `updated` field of collection.json is the last time this event's items changed.

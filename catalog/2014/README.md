@@ -8,4 +8,4 @@ NOAA emergency response imagery whose bucket folder is filed under 2014, one col
 |---|---|---:|---|
 | [Hurricane Arthur (2014)](https://browser.portolan-sdi.org/#/external/data.source.coop/portolan-mirrors/noaa-eri/2014/hurricane-arthur-2014/collection.json) | 2014-07-02 to 2014-07-04 | 1,177 | [README](./hurricane-arthur-2014/README.md) |
 
-License: U.S. public domain. Source: NOAA National Geodetic Survey (s3://noaa-eri-pds). See the [catalog README](../README.md).
+License: U.S. public domain. Source: NOAA National Geodetic Survey (s3://noaa-eri-pds). See the [catalog README](../README.md). For agents: [AGENTS.md](AGENTS.md).

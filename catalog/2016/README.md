@@ -9,4 +9,4 @@ NOAA emergency response imagery whose bucket folder is filed under 2016, one col
 | [2016 Louisiana Flooding](https://browser.portolan-sdi.org/#/external/data.source.coop/portolan-mirrors/noaa-eri/2016/louisiana-flooding-2016/collection.json) | 2016-08-14 to 2016-08-18 | 2,644 | [README](./louisiana-flooding-2016/README.md) |
 | [Hurricane Matthew (2016)](https://browser.portolan-sdi.org/#/external/data.source.coop/portolan-mirrors/noaa-eri/2016/hurricane-matthew-2016/collection.json) | 2016-10-07 to 2016-10-16 | 6,222 | [README](./hurricane-matthew-2016/README.md) |
 
-License: U.S. public domain. Source: NOAA National Geodetic Survey (s3://noaa-eri-pds). See the [catalog README](../README.md).
+License: U.S. public domain. Source: NOAA National Geodetic Survey (s3://noaa-eri-pds). See the [catalog README](../README.md). For agents: [AGENTS.md](AGENTS.md).

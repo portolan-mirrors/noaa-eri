@@ -8,4 +8,4 @@ NOAA emergency response imagery whose bucket folder is filed under 2006, one col
 |---|---|---:|---|
 | [Tropical Storm Ernesto (2006)](https://browser.portolan-sdi.org/#/external/data.source.coop/portolan-mirrors/noaa-eri/2006/tropical-storm-ernesto-2006/collection.json) | 2006-09-02 to 2006-09-03 | 1,087 | [README](./tropical-storm-ernesto-2006/README.md) |
 
-License: U.S. public domain. Source: NOAA National Geodetic Survey (s3://noaa-eri-pds). See the [catalog README](../README.md).
+License: U.S. public domain. Source: NOAA National Geodetic Survey (s3://noaa-eri-pds). See the [catalog README](../README.md). For agents: [AGENTS.md](AGENTS.md).

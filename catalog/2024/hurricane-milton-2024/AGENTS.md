@@ -1,48 +1,40 @@
 # Agent guide: Hurricane Milton (2024)
 
-Read the catalog's [AGENTS.md](../../AGENTS.md) first: it covers what is common to every event. This file
-covers what is specific to this one.
+What is specific to this event. The catalog's [AGENTS.md](../../AGENTS.md) covers the columns, join
+keys, catalog-wide quirks and how to open a tile.
 
-## Where to query
+Index: `https://data.source.coop/portolan-mirrors/noaa-eri/2024/hurricane-milton-2024/items.parquet` (NOAA folder `s3://noaa-eri-pds/2024_Hurricane_Milton/`).
 
-- Index: `https://data.source.coop/portolan-mirrors/noaa-eri/2024/hurricane-milton-2024/items.parquet`. One row per tile. Filter on `"eri:flight"`, `datetime` or `geometry`, then read
-  `assets.image.href`.
-- Each tile is one GeoTIFF in NOAA's bucket; open it with GDAL over HTTPS (`/vsicurl/`) or S3 without
-  credentials (`s3://noaa-eri-pds/...`, us-east-1).
+## Flights (`"eri:flight"`) and their dates
 
-## Join keys
+- `20241011a_RGB`: 2024-10-11
+- `20241011b_RGB`: 2024-10-11
+- `20241011c_RGB`: 2024-10-11
+- `20241011d_RGB`: 2024-10-11
+- `20241012a_RGB`: 2024-10-12
+- `20241012b_RGB`: 2024-10-12
+- `20241012c_RGB`: 2024-10-12
+- `20241013a_RGB`: 2024-10-13
+- `20241013b_RGB`: 2024-10-13
+- `20241013c_RGB`: 2024-10-13
+- `20241013d_RGB`: 2024-10-13
+- `20241014a_RGB`: 2024-10-14
+- `20241014b_RGB`: 2024-10-14
 
-- `id` is unique within this collection only. Use (`collection`, `id`) across events.
-- `"eri:flight"` is NOAA's flight folder and the id source of the flight subcatalogs
-  (lowercased, `_` to `-`).
-- `assets.image.href` minus `https://noaa-eri-pds.s3.amazonaws.com/`, percent-decoded once, is the object key in
-  `s3://noaa-eri-pds`. `"eri:etag"` is the key's ETag in the bucket listing.
-
-## Coordinate reference systems here
+## Pixel CRS of the tiles
 
 - EPSG:4326: 5,954 tiles
 
-Footprints and bboxes in the index are always WGS 84. A tile's pixels are in the CRS above; reproject before
-mixing tiles of different CRSs.
-
 ## Quirks of this event
 
-- None beyond the catalog-wide ones.
+None beyond the catalog-wide ones in the catalog's [AGENTS.md](../../AGENTS.md#quirks-that-produce-wrong-answers).
 
 ## Recipe: the newest tile at a point
 
 ```sql
+INSTALL spatial; LOAD spatial;
 SELECT id, "eri:flight", datetime, assets.image.href AS url, gsd
 FROM read_parquet('https://data.source.coop/portolan-mirrors/noaa-eri/2024/hurricane-milton-2024/items.parquet')
 WHERE ST_Intersects(geometry, ST_Point(-82.4188, 27.2062))
 ORDER BY datetime DESC LIMIT 1;
 ```
-
-## Related collections
-
-The other collections filed under 2024 are listed in the [year catalog](../README.md). A pre-event collection and an event collection join on `geometry` (`ST_Intersects`) for before-and-after comparisons where both cover a place.
-
-## Provenance
-
-Listing of `s3://noaa-eri-pds/2024_Hurricane_Milton/`, GeoTIFF headers read with GDAL, and dates from NOAA's index
-(`eri:date_source`). The `updated` field of collection.json is the last time this event's items changed.
