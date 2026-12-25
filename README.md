@@ -33,10 +33,12 @@ A scheduled GitHub Actions workflow ([`sync.yml`](.github/workflows/sync.yml)) r
    cannot be read yet, the run stops without publishing, and the next run continues. A tracked event
    whose folder leaves NOAA's bucket stops the sync, for a maintainer to remove by pull request.
 4. It runs the same gates as CI on the rebuilt tree, publishes with `tools/publish.py` (which uploads
-   only files whose bytes changed), probes the published catalog, then advances the sync state.
+   only files whose bytes changed) and probes the published catalog.
 5. A second job, with no cloud credentials, commits the tracked files the rebuild changed (the
-   year and collection JSON, READMEs, AGENTS.md files and new thumbnails). A failure opens or updates
-   one "Scheduled sync failed" issue.
+   year and collection JSON, READMEs, AGENTS.md files and new thumbnails).
+6. Only then does a third job advance the sync state, so a failure at any step leaves the old state
+   and the next run does the work again. A failure opens or updates one "Scheduled sync failed"
+   issue.
 
 A push to `main` that changes the tools or the tracked metadata runs the same workflow with a forced
 rebuild, so a merged change is published. Writes use the portolan-mirrors organization's OIDC role;

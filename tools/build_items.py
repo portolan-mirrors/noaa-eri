@@ -261,6 +261,11 @@ def main() -> int:
     # An event with a tile not probed yet is not written at all, so a
     # partial event is never published; tools/sync.py stops on it, and the
     # next run probes on.
+    # An event whose every tile was left out (no footprint, no date) would
+    # vanish from the catalog: hold it back too, with the reason.
+    for event in {parts[0] for r in rows if (parts := tile_parts(r["key"]))} - set(by_event) - set(incomplete):
+        if not events.get(event, {}).get("exclude"):
+            incomplete[event].add("no usable tile: every tile lacks a footprint or a date in NOAA's index")
     for event in sorted(incomplete):
         by_event.pop(event, None)
     report["incomplete_events"] = {e: sorted(r) for e, r in sorted(incomplete.items())}

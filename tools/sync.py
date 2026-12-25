@@ -40,7 +40,7 @@ from pathlib import Path
 
 import duckdb
 
-from eri_common import (CATALOG, CHECKSUM_DIR, ITEMS_DIR, LISTING, PROBE_DIR, ROOT, STATE_BASE, UPSTREAM_INDEX,
+from eri_common import (CATALOG, CHECKSUM_DIR, EVENTS_FILE, ITEMS_DIR, LISTING, PROBE_DIR, ROOT, STATE_BASE, UPSTREAM_INDEX,
                         UPSTREAM_INDEX_URL, WORK, probe_source, tile_parts)
 
 TOOLS = Path(__file__).resolve().parent
@@ -51,10 +51,15 @@ DIFF = SYNC / "diff.json"
 # hash_assets.py and build_items.py read.
 PROBE_STATE = PROBE_DIR / "shard-0-state.parquet"
 CHECKSUM_STATE = CHECKSUM_DIR / "shard-0-state.parquet"
-STATE_FILES = {"listing.parquet": PREVIOUS, "probe.parquet": PROBE_STATE, "checksums.parquet": CHECKSUM_STATE}
+PREVIOUS_EVENTS = SYNC / "previous-events.json"
+STATE_FILES = {"listing.parquet": PREVIOUS, "probe.parquet": PROBE_STATE, "checksums.parquet": CHECKSUM_STATE,
+               "events.json": PREVIOUS_EVENTS}
 # What publish_state.py uploads, as written by compact_state().
 OUT = {"listing.parquet": LISTING, "probe.parquet": SYNC / "probe.parquet",
-       "checksums.parquet": SYNC / "checksums.parquet"}
+       "checksums.parquet": SYNC / "checksums.parquet", "events.json": SYNC / "events.json"}
+# Facts about NOAA's files, keyed by (key, ETag): safe to upload even when
+# the catalog was not rebuilt, so a run that stops keeps its probe work.
+PROGRESS = ["probe.parquet", "checksums.parquet"]
 
 
 def run(script: str, *args: str, ok: tuple[int, ...] = (0,)) -> int:
@@ -145,15 +150,30 @@ def compact_state(con) -> None:
         order by key) to '{OUT['checksums.parquet']}' (format parquet, compression zstd)""")
 
 
+def known_events() -> set[str]:
+    """NOAA folders of the tracked collections and of the last publication
+    (sync/events.json), which also holds events a failed commit left out
+    of git."""
+    known = {json.loads(p.read_text()).get("eri:prefix")
+             for p in CATALOG.glob("[0-9][0-9][0-9][0-9]/*/collection.json")}
+    if PREVIOUS_EVENTS.exists():
+        known |= set(json.loads(PREVIOUS_EVENTS.read_text()))
+    return known
+
+
 def vanished_events(listing: dict) -> list[str]:
-    """Tracked collections whose NOAA folder has no tile left in the listing."""
+    """Known events whose NOAA folder has no tile left in the listing, except
+    those a maintainer removed (exclude in tools/events.json)."""
     prefixes = {parts[0] for k in listing if (parts := tile_parts(k))}
-    gone = []
-    for path in sorted(CATALOG.glob("[0-9][0-9][0-9][0-9]/*/collection.json")):
-        prefix = json.loads(path.read_text()).get("eri:prefix")
-        if prefix not in prefixes:
-            gone.append(prefix)
-    return gone
+    excluded = {k for k, v in json.loads(EVENTS_FILE.read_text()).items() if v.get("exclude")}
+    return sorted(known_events() - prefixes - excluded)
+
+
+def write_events(path: Path) -> None:
+    """The NOAA folders of the collections in the rebuilt tree."""
+    events = sorted(json.loads(p.read_text())["eri:prefix"]
+                    for p in CATALOG.glob("[0-9][0-9][0-9][0-9]/*/collection.json"))
+    path.write_text(json.dumps(events, indent=1) + "\n")
 
 
 def output(**values: str) -> None:
@@ -176,6 +196,7 @@ def main() -> int:
     args = ap.parse_args()
     if args.compact_state_only:
         compact_state(duckdb.connect())
+        write_events(OUT["events.json"])
         print(f"state written to {SYNC}; upload it with tools/publish_state.py after the catalog")
         return 0
 
@@ -203,8 +224,9 @@ def main() -> int:
     if vanished:
         # The commit job adds files and never deletes them, so a removed
         # event is a maintainer's call: delete its directory in a pull request.
-        sys.exit(f"NOAA's bucket no longer holds these tracked events: {', '.join(vanished)}. "
-                 "Remove their directories under catalog/ by hand, then rerun.")
+        sys.exit(f"NOAA's bucket no longer holds these published events: {', '.join(vanished)}. "
+                 "To remove one, set \"exclude\": true for it in tools/events.json and delete its "
+                 "directory under catalog/ in a pull request, then rerun.")
     if not fetch(UPSTREAM_INDEX_URL, UPSTREAM_INDEX):
         sys.exit(f"NOAA's index {UPSTREAM_INDEX_URL} is missing; the dates come from it")
     if unprobed:
@@ -218,13 +240,21 @@ def main() -> int:
     # next run probes on (the state is not advanced).
     incomplete = json.loads((ITEMS_DIR / "report.json").read_text()).get("incomplete_events") or {}
     if incomplete:
-        sys.exit(f"events with tiles not probed yet: {', '.join(incomplete)}; nothing is published this run")
+        # Keep the probe and checksum work (the workflow uploads PROGRESS
+        # only), and publish nothing.
+        compact_state(con)
+        report["incomplete_events"] = incomplete
+        DIFF.write_text(json.dumps(report, indent=1) + "\n")
+        print(f"\nnot published: {json.dumps(incomplete)}; the probe and checksum progress is kept")
+        output(changed="false", progress="true")
+        return 0
     # --force does not reach overview.py: an overview is rebuilt only when
     # its tiles signature changes (bump RENDERER there to redraw them all).
     run("overview.py", "--skip-published")
     run("thumbnail.py", ok=(0, 2))  # 2: a failed coverage gate keeps the old image, or none
     run("assemble.py")
     compact_state(con)
+    write_events(OUT["events.json"])
     report["unprobed_after"], report["unhashed_after"] = backlog(con)
     DIFF.write_text(json.dumps(report, indent=1) + "\n")
     output(changed="true")

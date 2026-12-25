@@ -161,10 +161,20 @@ def main() -> int:
         check(code not in (0, None) and "assemble.py" not in ran and "changed" not in out,
               "a tracked event gone from the bucket stops the sync before any rebuild")
     with tempfile.TemporaryDirectory() as tmp:
-        code, ran, out, _ = scenario(Path(tmp), state_listing=TILES[:1], state_probes=probed[:1],
-                                     state_sums=hashed[:1], incomplete={"e-2020": ["unprobed tiles"]})
-        check(code not in (0, None) and "assemble.py" not in ran and "changed" not in out,
-              "an event with unprobed tiles stops the sync before assembly and publishing")
+        code, ran, out, sync = scenario(Path(tmp), state_listing=TILES[:1], state_probes=probed[:1],
+                                        state_sums=hashed[:1], incomplete={"e-2020": ["unprobed tiles"]})
+        check(code in (0, None) and "assemble.py" not in ran and out.get("changed") == "false"
+              and out.get("progress") == "true", "an event with unprobed tiles: nothing assembled or published, "
+              "and the probe progress is kept")
+        check(sync.OUT["probe.parquet"].exists(), "the kept progress is compacted for upload")
+    with tempfile.TemporaryDirectory() as tmp:
+        sync = fresh(Path(tmp))
+        sync.SYNC.mkdir(parents=True)
+        sync.PREVIOUS_EVENTS.write_text(json.dumps(["E_2020", "2019_Uncommitted"]))
+        check(sync.vanished_events({"E_2020/f/a.tif": 1}) == ["2019_Uncommitted"],
+              "an event published but never committed counts as known: its removal stops the sync")
+        check(sync.vanished_events({"E_2020/f/a.tif": 1, "2019_Uncommitted/f/x.tif": 1}) == [],
+              "no known event gone: nothing stops")
     with tempfile.TemporaryDirectory() as tmp:
         sync = fresh(Path(tmp))
         stale = sync.PREVIOUS

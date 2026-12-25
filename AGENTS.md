@@ -99,10 +99,12 @@ the tree from the published indexes, and then `git status --untracked-files=all 
 - Dates come from NOAA's index (`eri:date_source` noaa-index), else from the flight folder name.
 - Tiles with a UTM geotransform and no CRS keep `proj:code` null; `eri:crs_inferred` holds the NAD83
   UTM zone that places the tile on NOAA's footprint. Oblique photos keep NOAA's bbox and
-  `eri:georeferencing` none, and get no `visual` role. A tile with neither a footprint nor a date
-  would be left out and counted in `work/items/report.json` (none is, as of this build).
-- An event with a tile not yet probed is not built, and the sync stops without publishing until the
-  probes catch up, so no published event ever loses tiles or links.
+  `eri:georeferencing` none, and get no `visual` role. A tile with no footprint (no CRS and none in
+  NOAA's index), and a tile with no date, is left out and counted in `work/items/report.json`
+  (none is, as of this build).
+- An event with a tile not yet probed, or with no usable tile at all, is not built, and the sync
+  publishes nothing that run (keeping its probe and checksum progress), so an unprobed tile never
+  makes a published event lose tiles or links.
 - `file:checksum` is a sha256 multihash computed by streaming each tile with `If-Match` on the listed
   ETag. NOAA's ETags are mostly multipart and are not checksums.
 - The overview per event is built from the tiles' internal overviews, so it reads kilobytes per tile.
@@ -113,11 +115,12 @@ the tree from the published indexes, and then `git status --untracked-files=all 
 
 `sync.yml` runs daily: see [README.md](README.md#how-this-mirror-stays-current) and
 `tools/sync.py`. The state is in the bucket under `sync/` (`listing.parquet`, `probe.parquet`,
-`checksums.parquet`) and is uploaded by `tools/publish_state.py` only after the catalog publish
-succeeded. If only the commit job failed, rerun that job from the run page. If the sync job failed
-at the publish, the published-query probe or the state upload, start the workflow by hand with
-`force` set: a forced run rebuilds and publishes again (unchanged files are skipped), then advances
-the state and commits, even when part of the state was already uploaded. Never edit the
+`checksums.parquet`, `events.json`) and is uploaded by `tools/publish_state.py` in the state job,
+only after the publish and the commit succeeded. A failure anywhere before that leaves the old
+state, so the next scheduled run redoes the work; to retry at once, start the workflow by hand. If
+the state job itself failed partway, start the workflow by hand with `force` set. To remove an event
+NOAA has taken down, set `"exclude": true` for it in `tools/events.json` and delete its directory in
+a pull request. Never edit the
 state files by hand; delete one to make the next run redo its work.
 
 ### Publishing by hand
