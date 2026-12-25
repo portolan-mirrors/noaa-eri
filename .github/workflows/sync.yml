@@ -105,7 +105,12 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/tracked"
-          git ls-files -z -- catalog/ | xargs -0 tar -cf "$RUNNER_TEMP/tracked/tracked.tar"
+          # Tracked files the rebuild removed (a year left with no event)
+          # go in a manifest for the commit job to git rm.
+          : > "$RUNNER_TEMP/tracked/deleted.txt"
+          git ls-files -z -- catalog/ | while IFS= read -r -d '' f; do
+            if [ -e "$f" ]; then printf '%s\0' "$f"; else printf '%s\n' "$f" >> "$RUNNER_TEMP/tracked/deleted.txt"; fi
+          done | tar --null -cf "$RUNNER_TEMP/tracked/tracked.tar" -T -
           # New events: their tracked files are not in git yet.
           find catalog -mindepth 2 -maxdepth 3 \( -name collection.json -o -name catalog.json \
             -o -name README.md -o -name AGENTS.md -o -name thumbnail.png \) -print0 \
@@ -188,6 +193,9 @@ jobs:
         run: |
           set -euo pipefail
           tar -xf "$RUNNER_TEMP/tracked/tracked.tar"
+          if [ -s "$RUNNER_TEMP/tracked/deleted.txt" ]; then
+            xargs -r -d '\n' git rm -q --ignore-unmatch -- < "$RUNNER_TEMP/tracked/deleted.txt"
+          fi
           git add -- catalog/
           if git diff --cached --quiet; then
             echo "tracked metadata unchanged"

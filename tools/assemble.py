@@ -34,6 +34,7 @@ import math
 import shutil
 import subprocess
 import sys
+import time
 import urllib.error
 import urllib.request
 from collections import defaultdict
@@ -356,17 +357,29 @@ def thumbnail_asset(eid: str, event_dir: Path, items: list[dict], existing: dict
     return asset
 
 
-def previous_updated(existing: dict | None, sig: str, rel: str) -> str:
+def previous_updated(existing: dict | None, sig: str, rel: str, published: dict | None = None) -> str:
     """updated for a collection with items signature sig: kept from the
     tracked collection, or else from the published one (a retry after a
     failed commit publishes the same items again), if either records sig;
-    otherwise now."""
+    otherwise now. A collection never published (404) is new; any other
+    failure to read it stops the build rather than restamp it."""
     if existing and existing.get("eri:items_signature") == sig:
         return existing["updated"]
-    try:
-        published = published_json(rel)
-    except (urllib.error.URLError, OSError, ValueError):
-        return NOW
+    if published is None:
+        err = None
+        for attempt in range(3):
+            try:
+                published = published_json(rel)
+                break
+            except urllib.error.HTTPError as exc:
+                if exc.code == 404:
+                    return NOW
+                err = exc
+            except (urllib.error.URLError, OSError) as exc:
+                err = exc
+            time.sleep(5 * (attempt + 1))
+        else:
+            sys.exit(f"cannot read the published {rel} ({err}); retry when data.source.coop answers")
     return published["updated"] if published.get("eri:items_signature") == sig else NOW
 
 
@@ -394,7 +407,7 @@ def write_collection(prefix: str, meta: dict, items: list[dict], published_doc: 
     k = grid_step(items)
     flight_stats = write_event_tree(event_dir, rel_dir, title, items, k)
     sig = signature(items)
-    updated = previous_updated(existing, sig, f"{rel_dir}/collection.json")
+    updated = previous_updated(existing, sig, f"{rel_dir}/collection.json", published_doc)
 
     dts = sorted(i["properties"]["datetime"] for i in items)
     bbox = union_bbox(items)

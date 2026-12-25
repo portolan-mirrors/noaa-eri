@@ -115,7 +115,7 @@ the tree from the published indexes, and then `git status --untracked-files=all 
 
 `sync.yml` runs daily: see [README.md](README.md#how-this-mirror-stays-current) and
 `tools/sync.py`. The state is in the bucket under `sync/` (`listing.parquet`, `probe.parquet`,
-`checksums.parquet`, `events.json`) and is uploaded by `tools/publish_state.py` in the state job,
+`checksums.parquet`, `events.json`, `pending.json`) and is uploaded by `tools/publish_state.py` in the state job,
 only after the publish and the commit succeeded. A failure anywhere before that leaves the old
 state, so the next scheduled run redoes the work; to retry at once, start the workflow by hand. If
 the state job itself failed partway, start the workflow by hand with `force` set. To remove an event
@@ -125,8 +125,8 @@ state files by hand; delete one to make the next run redo its work.
 
 ### Publishing by hand
 
-After a full rebuild, write the sync state from the same `work/`, then publish the catalog and
-only then the state:
+After a full rebuild, write the sync state from the same `work/`, mark the publish pending, publish
+the catalog, commit, and only then upload the state, as the workflow does:
 
 ```bash
 (
@@ -134,7 +134,9 @@ only then the state:
   .venv/bin/python tools/sync.py --compact-state-only   # work/sync/ from this build's work/
   creds="$(~/.cargo/bin/source-coop creds --format env)"   # an assignment, so a failure stops here
   eval "$creds"
+  env -u AWS_PROFILE .venv/bin/python tools/publish_state.py --via-proxy --confirm --mark-pending
   env -u AWS_PROFILE .venv/bin/python tools/publish.py --via-proxy --confirm
+  git add catalog && git commit -m "chore(catalog): publish by hand" && git push
   env -u AWS_PROFILE .venv/bin/python tools/publish_state.py --via-proxy --confirm
 )
 ```
